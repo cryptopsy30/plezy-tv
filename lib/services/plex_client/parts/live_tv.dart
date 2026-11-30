@@ -27,14 +27,29 @@ mixin _PlexLiveTvClientMethods on _PlexClientInternals implements LiveTvSupport,
   /// request most likely never reached the server (a dead pooled socket). A
   /// timeout is never replayed: the server may already be tuning, and a
   /// second tune can claim a second tuner.
-  Future<MediaServerResponse> _postTuneWithRetry(String path, String sessionIdentifier) async {
+  Future<MediaServerResponse> _postTuneWithRetry(
+    String path,
+    String sessionIdentifier, {
+    String? clientIdentifierOverride,
+  }) async {
     final query = {'X-Plex-Session-Identifier': sessionIdentifier};
+    final headers = clientIdentifierOverride != null ? {'X-Plex-Client-Identifier': clientIdentifierOverride} : null;
     try {
-      return await _http.post(path, queryParameters: query, timeout: MediaServerTimeouts.tuneTransport);
+      return await _http.post(
+        path,
+        queryParameters: query,
+        headers: headers,
+        timeout: MediaServerTimeouts.tuneTransport,
+      );
     } on MediaServerHttpException catch (e) {
       if (e.type != MediaServerHttpErrorType.connectionError) rethrow;
       appLogger.w('Tune channel: connection failed, retrying once', error: e);
-      return await _http.post(path, queryParameters: query, timeout: MediaServerTimeouts.tuneTransport);
+      return await _http.post(
+        path,
+        queryParameters: query,
+        headers: headers,
+        timeout: MediaServerTimeouts.tuneTransport,
+      );
     }
   }
 
@@ -105,6 +120,7 @@ mixin _PlexLiveTvClientMethods on _PlexClientInternals implements LiveTvSupport,
     required int time,
     required int duration,
     required int playbackTime,
+    String? clientIdentifierOverride,
   }) async {
     final response = await _getWithFailover(
       '/:/timeline',
@@ -118,6 +134,7 @@ mixin _PlexLiveTvClientMethods on _PlexClientInternals implements LiveTvSupport,
         'playbackTime': playbackTime,
         'X-Plex-Session-Identifier': sessionIdentifier,
       },
+      headers: clientIdentifierOverride != null ? {'X-Plex-Client-Identifier': clientIdentifierOverride} : null,
       // A live timeline ping is a transcode-session keepalive, not a general
       // library fetch. If one ping hits a transient transport/DNS failure,
       // endpoint failover can close the client held by the active session; the
@@ -542,13 +559,18 @@ mixin _PlexLiveTvClientMethods on _PlexClientInternals implements LiveTvSupport,
   /// POSTs to the tune endpoint and extracts metadata, session info, and
   /// capture buffer data from the response. Call [_buildLiveStreamPath] after
   /// to build the actual stream URL (with optional offset for time-shift).
-  Future<_PlexTuneResult?> _tuneChannel(String dvrKey, String channelIdentifier) async {
+  Future<_PlexTuneResult?> _tuneChannel(
+    String dvrKey,
+    String channelIdentifier, {
+    String? clientIdentifierOverride,
+  }) async {
     try {
       final sessionIdentifier = PlexClient.generateSessionIdentifier();
 
       final response = await _postTuneWithRetry(
         '/livetv/dvrs/$dvrKey/channels/$channelIdentifier/tune',
         sessionIdentifier,
+        clientIdentifierOverride: clientIdentifierOverride,
       );
 
       if (response.statusCode >= 400) {
@@ -728,6 +750,7 @@ mixin _PlexLiveTvClientMethods on _PlexClientInternals implements LiveTvSupport,
     bool directStream = true,
     bool directStreamAudio = true,
     bool burnSubtitle = false,
+    String? clientIdentifierOverride,
   }) async {
     final isOriginal = preset.isOriginal;
     try {
@@ -785,7 +808,7 @@ mixin _PlexLiveTvClientMethods on _PlexClientInternals implements LiveTvSupport,
         'X-Plex-Incomplete-Segments': '1',
         'X-Plex-Product': config.product,
         'X-Plex-Version': config.version,
-        'X-Plex-Client-Identifier': config.clientIdentifier,
+        'X-Plex-Client-Identifier': clientIdentifierOverride ?? config.clientIdentifier,
         'X-Plex-Platform': 'Generic',
         'X-Plex-Client-Profile-Name': 'Generic',
         if (offsetSeconds != null) 'offset': offsetSeconds.toString(),
@@ -928,6 +951,32 @@ mixin _PlexLiveTvClientMethods on _PlexClientInternals implements LiveTvSupport,
     );
   }
 
+  /// Start a Plex live playback session under a distinct
+  /// `X-Plex-Client-Identifier` (`${config.clientIdentifier}-$clientIdentifierSuffix`).
+  ///
+  /// Plex Media Server tracks DVR capture sessions and universal transcode
+  /// pipelines per `X-Plex-Client-Identifier`. Tuning two different channels
+  /// concurrently with the shared app identifier collides on the server's
+  /// single-session-per-client lock (even when the tuner has free slots),
+  /// whereas isolating each Multiview pane behind a bounded slot suffix lets
+  /// Plex allocate independent tuner and transcode sessions cleanly.
+  Future<LiveTvPlaybackSession?> startPlaybackWithClientSuffix(
+    String channelKey, {
+    required String dvrKey,
+    required String clientIdentifierSuffix,
+    TranscodeQualityPreset quality = TranscodeQualityPreset.original,
+  }) {
+    final suffix = clientIdentifierSuffix.trim();
+    final override = suffix.isEmpty ? null : '${config.clientIdentifier}-$suffix';
+    return _PlexLiveTvPlaybackSession.start(
+      this as PlexClient,
+      dvrKey: dvrKey,
+      channelKey: channelKey,
+      quality: quality,
+      clientIdentifierOverride: override,
+    );
+  }
+
   /// The favorites list lives on plex.tv, one per account, while
   /// X-Plex-Client-Identifier is shared by every account on the install.
   /// Keying by it merged accounts: only one account's list was read, and
@@ -951,6 +1000,7 @@ class _PlexLiveTvPlaybackSession implements LiveTvPlaybackSession {
   final String _sessionIdentifier;
   final String _transcodeSessionId;
   final int? _partId;
+  final String? _clientIdentifierOverride;
 
   /// Degradation flags and the quality ceiling are session state (a recovered
   /// session keeps its degraded profile and its cap for every URL it builds),
@@ -986,7 +1036,8 @@ class _PlexLiveTvPlaybackSession implements LiveTvPlaybackSession {
     this._partId,
     this._directStream,
     this._directStreamAudio,
-    this._quality, {
+    this._quality,
+    this._clientIdentifierOverride, {
     required this.program,
     required this.captureBuffer,
     required this.subtitleTracks,
@@ -1006,6 +1057,7 @@ class _PlexLiveTvPlaybackSession implements LiveTvPlaybackSession {
     required TranscodeQualityPreset quality,
     bool directStream = true,
     bool directStreamAudio = true,
+    String? clientIdentifierOverride,
   }) async {
     _PlexLiveTvPlaybackSession? fromTune(_PlexTuneResult? tuneResult) => tuneResult == null
         ? null
@@ -1020,6 +1072,7 @@ class _PlexLiveTvPlaybackSession implements LiveTvPlaybackSession {
             directStream,
             directStreamAudio,
             quality,
+            clientIdentifierOverride,
             program: LiveProgramInfo(
               id: tuneResult.metadata.ratingKey,
               durationMs: tuneResult.metadata.duration,
@@ -1031,7 +1084,7 @@ class _PlexLiveTvPlaybackSession implements LiveTvPlaybackSession {
 
     try {
       final tuneResult = await client
-          ._tuneChannel(dvrKey, channelKey)
+          ._tuneChannel(dvrKey, channelKey, clientIdentifierOverride: clientIdentifierOverride)
           .timeoutReleasingLate(
             MediaServerTimeouts.tune,
             operation: 'Plex tune',
@@ -1061,6 +1114,7 @@ class _PlexLiveTvPlaybackSession implements LiveTvPlaybackSession {
       directStream: _directStream,
       directStreamAudio: _directStreamAudio,
       burnSubtitle: subtitleTrack != null,
+      clientIdentifierOverride: _clientIdentifierOverride,
     );
     return streamPath == null ? null : _client._buildLiveStreamUrl(streamPath);
   }
@@ -1117,6 +1171,7 @@ class _PlexLiveTvPlaybackSession implements LiveTvPlaybackSession {
       time: positionMs,
       duration: duration,
       playbackTime: positionMs,
+      clientIdentifierOverride: _clientIdentifierOverride,
     );
   }
 
@@ -1144,6 +1199,7 @@ class _PlexLiveTvPlaybackSession implements LiveTvPlaybackSession {
       quality: _quality,
       directStream: directStream,
       directStreamAudio: directStreamAudio,
+      clientIdentifierOverride: _clientIdentifierOverride,
     );
   }
 }

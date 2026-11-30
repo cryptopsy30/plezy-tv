@@ -265,17 +265,14 @@ void MultiviewPlugin::HandleMethodCall(
       return;
     }
 
+    it->second.player->Command({"change-list", "http-header-fields", "clr", ""});
     const auto headers_it = map.find(flutter::EncodableValue("headers"));
     if (headers_it != map.end() && std::holds_alternative<flutter::EncodableMap>(headers_it->second)) {
-      std::string header_fields;
       for (const auto& kv : std::get<flutter::EncodableMap>(headers_it->second)) {
         if (std::holds_alternative<std::string>(kv.first) && std::holds_alternative<std::string>(kv.second)) {
-          if (!header_fields.empty()) header_fields += ",";
-          header_fields += std::get<std::string>(kv.first) + ": " + std::get<std::string>(kv.second);
+          it->second.player->Command({"change-list", "http-header-fields", "append",
+                                      std::get<std::string>(kv.first) + ": " + std::get<std::string>(kv.second)});
         }
-      }
-      if (!header_fields.empty()) {
-        it->second.player->SetProperty("http-header-fields", header_fields);
       }
     }
 

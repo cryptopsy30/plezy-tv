@@ -10,6 +10,7 @@ import '../../../../models/livetv_guide/live_tv_guide_models.dart';
 import '../../../../providers/multi_server_provider.dart';
 import '../../../../services/device_performance.dart';
 import '../../../../services/livetv/live_tv_multiview_bridge.dart';
+import '../../../../services/plex_client.dart';
 import '../../../../utils/app_logger.dart';
 import '../../../../utils/live_tv_player_navigation.dart';
 import '../../../../utils/platform_detector.dart';
@@ -19,6 +20,11 @@ typedef MultiviewSessionStarter = Future<LiveTvPlaybackSession?> Function(LiveTv
 /// Per-pane runtime state inside [LiveTvMultiviewController].
 class MultiviewPaneState {
   final String paneId;
+
+  /// Bounded reusable slot tag (`mv1`..`mv4`) appended to Plex's
+  /// `X-Plex-Client-Identifier` so concurrent panes never collide on Plex's
+  /// single-session-per-client lock without spawning unbounded device IDs.
+  final String clientSlotId;
   LiveTvChannel? channel;
   LiveTvPlaybackSession? session;
   bool isTuning = false;
@@ -29,7 +35,7 @@ class MultiviewPaneState {
   Timer? heartbeatTimer;
   Timer? initialHeartbeatTimer;
 
-  MultiviewPaneState({required this.paneId, this.channel});
+  MultiviewPaneState({required this.paneId, required this.clientSlotId, this.channel});
 }
 
 /// Manages 2 to 4 concurrent Live TV streams for Phase 4 Multiview with
@@ -108,9 +114,12 @@ class LiveTvMultiviewController extends ChangeNotifier {
     final ch0 = initialChannels.isNotEmpty ? initialChannels[0] : null;
     final ch1 = initialChannels.length > 1 ? initialChannels[1] : null;
 
-    final pane0 = MultiviewPaneState(paneId: _allocatePaneId(), channel: ch0);
-    final pane1 = MultiviewPaneState(paneId: _allocatePaneId(), channel: ch1);
-    _panes.addAll([pane0, pane1]);
+    // Add pane0 before allocating pane1's client slot so each pane receives a
+    // distinct bounded slot (`mv1`, `mv2`, ...).
+    final pane0 = MultiviewPaneState(paneId: _allocatePaneId(), clientSlotId: _allocateClientSlotId(), channel: ch0);
+    _panes.add(pane0);
+    final pane1 = MultiviewPaneState(paneId: _allocatePaneId(), clientSlotId: _allocateClientSlotId(), channel: ch1);
+    _panes.add(pane1);
     notifyListeners();
 
     await _bridge.createPane(pane0.paneId);
@@ -154,7 +163,7 @@ class LiveTvMultiviewController extends ChangeNotifier {
   /// Add a 3rd or 4th pane, auto-upgrading the layout preset as needed.
   Future<bool> addPane({LiveTvChannel? channel, MultiServerProvider? multiServer}) async {
     if (_disposed || !canAddPane) return false;
-    final pane = MultiviewPaneState(paneId: _allocatePaneId(), channel: channel);
+    final pane = MultiviewPaneState(paneId: _allocatePaneId(), clientSlotId: _allocateClientSlotId(), channel: channel);
     _panes.add(pane);
     if (_panes.length == 3 && _layout == LiveTvMultiviewLayout.sideBySide) {
       _layout = LiveTvMultiviewLayout.oneBigTwoSmall;
@@ -266,6 +275,17 @@ class LiveTvMultiviewController extends ChangeNotifier {
 
   String _allocatePaneId() => 'mv_${++_nextPaneSequence}';
 
+  /// Picks the lowest unused bounded slot (`mv1`..`mv4`) among active panes so
+  /// Plex sees at most [maxPanes] stable virtual client IDs per device.
+  String _allocateClientSlotId() {
+    final used = _panes.map((p) => p.clientSlotId).toSet();
+    for (var i = 1; i <= maxPanes; i++) {
+      final candidate = 'mv$i';
+      if (!used.contains(candidate)) return candidate;
+    }
+    return 'mv${_panes.length + 1}';
+  }
+
   Future<void> _applyFocusAudio() async {
     if (_disposed || _panes.isEmpty) return;
     final focused = focusedPaneIndex;
@@ -289,8 +309,11 @@ class LiveTvMultiviewController extends ChangeNotifier {
       await _stopPaneSessionOnly(pane);
       if (_disposed || generation != pane.tuneGeneration || !_panes.contains(pane)) return;
 
-      newSession = await _startSession(channel, multiServer);
+      newSession = await _startSession(channel, pane.clientSlotId, multiServer);
       if (newSession == null) {
+        appLogger.w(
+          'Multiview startSession returned null for ${channel.displayName} (${pane.paneId}/${pane.clientSlotId})',
+        );
         if (!_disposed && generation == pane.tuneGeneration) {
           pane.isTuning = false;
           pane.hasError = true;
@@ -306,6 +329,11 @@ class LiveTvMultiviewController extends ChangeNotifier {
 
       final url = await newSession.streamUrlAt();
       if (url == null || _disposed || generation != pane.tuneGeneration || !_panes.contains(pane)) {
+        if (url == null) {
+          appLogger.w(
+            'Multiview streamUrlAt returned null for ${channel.displayName} (${pane.paneId}/${pane.clientSlotId})',
+          );
+        }
         unawaited(newSession.discard());
         if (!_disposed && generation == pane.tuneGeneration) {
           pane.isTuning = false;
@@ -315,7 +343,15 @@ class LiveTvMultiviewController extends ChangeNotifier {
         return;
       }
 
-      await _bridge.openPane(paneId: pane.paneId, url: url, headers: const {'Accept-Language': 'en'});
+      // Forward the per-pane Plex client identifier (when present on the built
+      // stream URL) so follow-up HLS sub-playlists and TS segment fetches stay
+      // bound to the same virtual client as the tune and timeline requests.
+      final paneHeaders = <String, String>{'Accept-Language': 'en'};
+      final streamClientId = Uri.tryParse(url)?.queryParameters['X-Plex-Client-Identifier'];
+      if (streamClientId != null && streamClientId.isNotEmpty) {
+        paneHeaders['X-Plex-Client-Identifier'] = streamClientId;
+      }
+      await _bridge.openPane(paneId: pane.paneId, url: url, headers: paneHeaders);
       if (_disposed || generation != pane.tuneGeneration || !_panes.contains(pane)) {
         unawaited(newSession.discard());
         return;
@@ -342,7 +378,11 @@ class LiveTvMultiviewController extends ChangeNotifier {
     }
   }
 
-  Future<LiveTvPlaybackSession?> _startSession(LiveTvChannel channel, MultiServerProvider? multiServer) async {
+  Future<LiveTvPlaybackSession?> _startSession(
+    LiveTvChannel channel,
+    String clientSlotId,
+    MultiServerProvider? multiServer,
+  ) async {
     final override = sessionStarterOverride;
     if (override != null) return override(channel);
     if (multiServer == null) return null;
@@ -350,6 +390,13 @@ class LiveTvMultiviewController extends ChangeNotifier {
     if (serverInfo == null) return null;
     final client = multiServer.getClientForServer(ServerId(serverInfo.serverId));
     if (client == null) return null;
+    if (client is PlexClient && serverInfo.dvrKey.isNotEmpty) {
+      return client.startPlaybackWithClientSuffix(
+        channel.key,
+        dvrKey: serverInfo.dvrKey,
+        clientIdentifierSuffix: clientSlotId,
+      );
+    }
     return client.liveTv.startPlayback(channel.key, dvrKey: serverInfo.dvrKey);
   }
 

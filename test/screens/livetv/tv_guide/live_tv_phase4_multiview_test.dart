@@ -1,22 +1,33 @@
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:plezy/database/app_database.dart';
 import 'package:plezy/i18n/strings.g.dart';
+import 'package:plezy/media/ids.dart';
 import 'package:plezy/media/live_tv_support.dart';
 import 'package:plezy/media/media_source_info.dart';
 import 'package:plezy/models/livetv_capture_buffer.dart';
 import 'package:plezy/models/livetv_channel.dart';
 import 'package:plezy/models/livetv_guide/live_tv_guide_models.dart';
+import 'package:plezy/models/plex/plex_config.dart';
 import 'package:plezy/screens/livetv/tv_guide/controllers/live_tv_multiview_controller.dart';
 import 'package:plezy/screens/livetv/tv_guide/overlays/multiview_overlay.dart';
 import 'package:plezy/services/livetv/live_tv_multiview_bridge.dart';
+import 'package:plezy/services/plex_api_cache.dart';
+
+import '../../../test_helpers/backend_client_fixtures.dart';
 
 class _FakeMultiviewBridge implements LiveTvMultiviewBridge {
   final StreamController<MultiviewPaneNativeEvent> controller = StreamController<MultiviewPaneNativeEvent>.broadcast();
   final List<String> createdPanes = [];
   final Map<String, String> openedUrls = {};
+  final Map<String, Map<String, String>> openedHeaders = {};
   final Map<String, ({double volume, bool muted})> volumes = {};
   final Map<String, ({int left, int top, int right, int bottom, double dpr})> rects = {};
   final List<String> disposedPanes = [];
@@ -37,6 +48,7 @@ class _FakeMultiviewBridge implements LiveTvMultiviewBridge {
   @override
   Future<void> openPane({required String paneId, required String url, Map<String, String>? headers}) async {
     openedUrls[paneId] = url;
+    if (headers != null) openedHeaders[paneId] = Map<String, String>.from(headers);
     controller.add(MultiviewPaneNativeEvent(paneId: paneId, type: 'playing'));
   }
 
@@ -96,7 +108,7 @@ class _FakeMultiviewSession extends LiveTvPlaybackSession {
 
   @override
   Future<String?> streamUrlAt({int? offsetSeconds, MediaSubtitleTrack? subtitleTrack}) async =>
-      'http://127.0.0.1:32400/live/$channelKey.m3u8';
+      'http://127.0.0.1:32400/live/$channelKey.m3u8?X-Plex-Client-Identifier=client-$channelKey';
 
   @override
   Future<LiveTimelineUpdate?> reportTimeline({
@@ -218,6 +230,139 @@ void main() {
       for (final s in sessions) {
         expect(s.reportedStates, contains('stopped'));
       }
+    });
+
+    test('allocates bounded reusable client slots (mv1..mv4) and forwards X-Plex-Client-Identifier header', () async {
+      final bridge = _FakeMultiviewBridge();
+      final ctrl = LiveTvMultiviewController(
+        bridge: bridge,
+        sessionStarterOverride: (ch) async => _FakeMultiviewSession(ch.key),
+      );
+      addTearDown(ctrl.dispose);
+
+      final channels = [_ch('c1', '2.1', 'CBS'), _ch('c2', '4.1', 'NBC'), _ch('c3', '7.1', 'ABC')];
+      await ctrl.startMultiview(initialChannels: [channels[0], channels[1]]);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(ctrl.panes.map((p) => p.clientSlotId).toList(), ['mv1', 'mv2']);
+      expect(bridge.openedHeaders[ctrl.panes[0].paneId]?['X-Plex-Client-Identifier'], 'client-c1');
+      expect(bridge.openedHeaders[ctrl.panes[1].paneId]?['X-Plex-Client-Identifier'], 'client-c2');
+
+      await ctrl.addPane(channel: channels[2]);
+      await Future<void>.delayed(Duration.zero);
+      expect(ctrl.panes.map((p) => p.clientSlotId).toList(), ['mv1', 'mv2', 'mv3']);
+
+      // Removing pane at index 1 frees `mv2`, which the next addPane reuses instead of growing unbounded.
+      await ctrl.removePane(1);
+      expect(ctrl.panes.map((p) => p.clientSlotId).toList(), ['mv1', 'mv3']);
+
+      await ctrl.addPane(channel: channels[1]);
+      await Future<void>.delayed(Duration.zero);
+      expect(ctrl.panes.map((p) => p.clientSlotId).toList(), ['mv1', 'mv3', 'mv2']);
+    });
+  });
+
+  group('Plex Multiview client-identifier isolation', () {
+    late AppDatabase db;
+
+    setUp(() {
+      db = AppDatabase.forTesting(NativeDatabase.memory());
+      PlexApiCache.initialize(db);
+    });
+
+    tearDown(() async {
+      await db.close();
+    });
+
+    Map<String, dynamic> tunePayload(String sessionKey) => {
+      'MediaContainer': {
+        'MediaSubscription': [
+          {
+            'MediaGrabOperation': [
+              {
+                'Metadata': {
+                  'ratingKey': 'prog-$sessionKey',
+                  'key': '/livetv/sessions/$sessionKey',
+                  'type': 'clip',
+                  'duration': 1800000,
+                },
+              },
+            ],
+          },
+        ],
+      },
+    };
+
+    test('isolates X-Plex-Client-Identifier across tune, decision, stream URL, timeline, and recover', () async {
+      final recorded = <http.Request>[];
+      final client = testPlexClient(
+        config: PlexConfig(
+          baseUrl: 'https://plex.example.com',
+          token: 'tok',
+          clientIdentifier: 'plezy-main',
+          product: 'Plezy',
+          version: '1.0',
+          machineIdentifier: 'srv-1',
+        ),
+        serverId: ServerId('srv-1'),
+        httpClient: MockClient((request) async {
+          recorded.add(request);
+          if (request.url.path.endsWith('/tune')) {
+            final ch = request.url.pathSegments[request.url.pathSegments.length - 2];
+            return http.Response(jsonEncode(tunePayload(ch)), 200, headers: {'content-type': 'application/json'});
+          }
+          if (request.url.path.endsWith('/decision')) {
+            return http.Response('<MediaContainer/>', 200, headers: {'content-type': 'text/xml'});
+          }
+          if (request.url.path == '/:/timeline') {
+            return http.Response(
+              jsonEncode({'MediaContainer': {}}),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          return http.Response('not found', 404);
+        }),
+      );
+      addTearDown(client.close);
+
+      final s1 = (await client.startPlaybackWithClientSuffix('ch-1', dvrKey: 'dvr-1', clientIdentifierSuffix: 'mv1'))!;
+      final s2 = (await client.startPlaybackWithClientSuffix('ch-2', dvrKey: 'dvr-1', clientIdentifierSuffix: 'mv2'))!;
+      final baseSession = (await client.liveTv.startPlayback('ch-3', dvrKey: 'dvr-1'))!;
+
+      final url1 = (await s1.streamUrlAt())!;
+      final url2 = (await s2.streamUrlAt())!;
+      final baseUrl = (await baseSession.streamUrlAt())!;
+
+      expect(Uri.parse(url1).queryParameters['X-Plex-Client-Identifier'], 'plezy-main-mv1');
+      expect(Uri.parse(url2).queryParameters['X-Plex-Client-Identifier'], 'plezy-main-mv2');
+      expect(Uri.parse(baseUrl).queryParameters['X-Plex-Client-Identifier'], 'plezy-main');
+
+      await s1.reportTimeline(state: 'playing', positionMs: 3000, durationMs: 1800000);
+      await s2.reportTimeline(state: 'stopped', positionMs: 3000, durationMs: 1800000);
+      final recovered = (await s1.recover(directStream: true, directStreamAudio: true))!;
+      final recoveredUrl = (await recovered.streamUrlAt())!;
+      expect(Uri.parse(recoveredUrl).queryParameters['X-Plex-Client-Identifier'], 'plezy-main-mv1');
+
+      final tuneReqs = recorded.where((r) => r.url.path.endsWith('/tune')).toList();
+      expect(tuneReqs.length, 4);
+      expect(tuneReqs[0].headers['X-Plex-Client-Identifier'], 'plezy-main-mv1');
+      expect(tuneReqs[1].headers['X-Plex-Client-Identifier'], 'plezy-main-mv2');
+      expect(tuneReqs[2].headers['X-Plex-Client-Identifier'], 'plezy-main');
+      expect(tuneReqs[3].headers['X-Plex-Client-Identifier'], 'plezy-main-mv1');
+
+      final decisionReqs = recorded.where((r) => r.url.path.endsWith('/decision')).toList();
+      expect(decisionReqs.map((r) => r.url.queryParameters['X-Plex-Client-Identifier']).toList(), [
+        'plezy-main-mv1',
+        'plezy-main-mv2',
+        'plezy-main',
+        'plezy-main-mv1',
+      ]);
+
+      final timelineReqs = recorded.where((r) => r.url.path == '/:/timeline').toList();
+      expect(timelineReqs.length, 2);
+      expect(timelineReqs[0].headers['X-Plex-Client-Identifier'], 'plezy-main-mv1');
+      expect(timelineReqs[1].headers['X-Plex-Client-Identifier'], 'plezy-main-mv2');
     });
   });
 
