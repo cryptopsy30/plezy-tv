@@ -1,0 +1,231 @@
+import 'dart:ui';
+
+import 'package:flutter/material.dart';
+import 'package:material_symbols_icons/symbols.dart';
+
+import '../../../../i18n/strings.g.dart';
+import '../../../../models/livetv_channel.dart';
+import '../../../../models/livetv_guide/live_tv_guide_models.dart';
+import '../../../../models/livetv_program.dart';
+import '../../../../widgets/app_icon.dart';
+import '../../../../widgets/system_clock.dart';
+import '../widgets/channel_logo_badge.dart';
+import '../widgets/epg_grid_view.dart';
+
+/// Full-screen translucent EPG floated directly over the full-screen live video.
+///
+/// Defaults to crisp translucent dark slate scrims with no GPU blur for smooth
+/// 60fps Firestick playback; optional [BackdropFilter] blur is opt-in.
+class TransparentEpgOverlay extends StatefulWidget {
+  final List<LiveTvChannel> channels;
+  final List<LiveTvProgram> Function(LiveTvChannel channel) programsForChannel;
+  final bool Function(LiveTvChannel channel) isFavorite;
+  final LiveTvChannel? playingChannel;
+  final DateTime gridStart;
+  final DateTime gridEnd;
+  final bool isLoadingPrograms;
+  final double opacity;
+  final bool enableBlur;
+  final ValueChanged<LiveTvChannel> onSelectChannel;
+  final ValueChanged<LiveTvChannel> onToggleFavorite;
+  final VoidCallback onOpenSideChannelList;
+  final VoidCallback onOpenPreviewGuide;
+  final VoidCallback onOpenQuickSettings;
+  final ValueChanged<int> onShiftTimeHours;
+  final VoidCallback onJumpToNow;
+
+  const TransparentEpgOverlay({
+    super.key,
+    required this.channels,
+    required this.programsForChannel,
+    required this.isFavorite,
+    required this.playingChannel,
+    required this.gridStart,
+    required this.gridEnd,
+    required this.isLoadingPrograms,
+    required this.opacity,
+    required this.enableBlur,
+    required this.onSelectChannel,
+    required this.onToggleFavorite,
+    required this.onOpenSideChannelList,
+    required this.onOpenPreviewGuide,
+    required this.onOpenQuickSettings,
+    required this.onShiftTimeHours,
+    required this.onJumpToNow,
+  });
+
+  @override
+  State<TransparentEpgOverlay> createState() => _TransparentEpgOverlayState();
+}
+
+class _TransparentEpgOverlayState extends State<TransparentEpgOverlay> {
+  final FocusNode _gridFocusNode = FocusNode(debugLabel: 'transparent_epg_grid');
+  LiveTvChannel? _focusedChannel;
+  LiveTvProgram? _focusedProgram;
+
+  @override
+  void initState() {
+    super.initState();
+    _focusedChannel = widget.playingChannel ?? widget.channels.firstOrNull;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _gridFocusNode.requestFocus();
+    });
+  }
+
+  @override
+  void dispose() {
+    _gridFocusNode.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final activeChannel = _focusedChannel ?? widget.playingChannel;
+    final activeProgram = _focusedProgram;
+    final timeRange = formatProgramTimeRange(activeProgram);
+
+    Widget content = Container(
+      color: LiveTvGuidePalette.scrim(widget.opacity),
+      child: SafeArea(
+        child: Column(
+          children: [
+            // Compact Top Synopsis Bar
+            Container(
+              padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
+              decoration: const BoxDecoration(
+                border: Border(bottom: BorderSide(color: LiveTvGuidePalette.borderSubtle)),
+              ),
+              child: Row(
+                children: [
+                  if (activeChannel != null) ...[
+                    ChannelLogoBadge(channel: activeChannel, width: 44, height: 30),
+                    const SizedBox(width: 12),
+                  ],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                activeProgram?.displayTitle ?? activeChannel?.displayName ?? t.liveTv.guide,
+                                style: const TextStyle(
+                                  color: LiveTvGuidePalette.textPrimary,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (timeRange.isNotEmpty) ...[
+                              const SizedBox(width: 10),
+                              Text(
+                                timeRange,
+                                style: const TextStyle(
+                                  color: LiveTvGuidePalette.accent,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          activeProgram?.summary?.trim().isNotEmpty == true
+                              ? activeProgram!.summary!.trim()
+                              : t.liveTvGuide.overlayHint,
+                          style: const TextStyle(color: LiveTvGuidePalette.textSecondary, fontSize: 12),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  _HeaderActionButton(
+                    icon: Symbols.featured_video_rounded,
+                    tooltip: t.liveTvGuide.previewGuide,
+                    onTap: widget.onOpenPreviewGuide,
+                  ),
+                  const SizedBox(width: 8),
+                  _HeaderActionButton(
+                    icon: Symbols.tune_rounded,
+                    tooltip: t.liveTvGuide.quickSettings,
+                    onTap: widget.onOpenQuickSettings,
+                  ),
+                  const SizedBox(width: 14),
+                  const SystemClock(
+                    style: TextStyle(color: LiveTvGuidePalette.textPrimary, fontSize: 14, fontWeight: FontWeight.w700),
+                  ),
+                ],
+              ),
+            ),
+
+            // Translucent EPG Grid
+            Expanded(
+              child: EpgGridView(
+                focusNode: _gridFocusNode,
+                channels: widget.channels,
+                programsForChannel: widget.programsForChannel,
+                isFavorite: widget.isFavorite,
+                playingChannel: widget.playingChannel,
+                gridStart: widget.gridStart,
+                gridEnd: widget.gridEnd,
+                isLoadingPrograms: widget.isLoadingPrograms,
+                transparentCells: true,
+                onSelectChannel: widget.onSelectChannel,
+                onLongPressChannel: widget.onToggleFavorite,
+                onFocusChanged: (ch, prog) {
+                  setState(() {
+                    _focusedChannel = ch;
+                    _focusedProgram = prog;
+                  });
+                },
+                onNavigateLeftEdge: widget.onOpenSideChannelList,
+                onShiftTimeHours: widget.onShiftTimeHours,
+                onJumpToNow: widget.onJumpToNow,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (widget.enableBlur) {
+      content = ClipRect(
+        child: BackdropFilter(filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10), child: content),
+      );
+    }
+
+    return content;
+  }
+}
+
+class _HeaderActionButton extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  const _HeaderActionButton({required this.icon, required this.tooltip, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          width: 34,
+          height: 34,
+          decoration: const BoxDecoration(color: Color(0x28FFFFFF), borderRadius: BorderRadius.all(Radius.circular(8))),
+          alignment: Alignment.center,
+          child: AppIcon(icon, size: 18, color: LiveTvGuidePalette.textPrimary),
+        ),
+      ),
+    );
+  }
+}

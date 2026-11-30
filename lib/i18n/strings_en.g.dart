@@ -77,6 +77,7 @@ class Translations with BaseTranslations<AppLocale, Translations> {
 	late final Translations$navigation$en navigation = Translations$navigation$en.internal(_root);
 	late final Translations$explore$en explore = Translations$explore$en.internal(_root);
 	late final Translations$liveTv$en liveTv = Translations$liveTv$en.internal(_root);
+	late final Translations$liveTvGuide$en liveTvGuide = Translations$liveTvGuide$en.internal(_root);
 	late final Translations$collections$en collections = Translations$collections$en.internal(_root);
 	late final Translations$playlists$en playlists = Translations$playlists$en.internal(_root);
 	late final Translations$music$en music = Translations$music$en.internal(_root);
@@ -4154,6 +4155,93 @@ class Translations$liveTv$en {
 
 	/// en: 'Couldn't switch channel: ${reason}'
 	String channelSwitchFailed({required Object reason}) => 'Couldn\'t switch channel: ${reason}';
+}
+
+// Path: liveTvGuide
+class Translations$liveTvGuide$en {
+	Translations$liveTvGuide$en.internal(this._root);
+
+	final Translations _root; // ignore: unused_field
+
+	// Translations
+
+	/// en: 'All Channels'
+	String get allChannels => 'All Channels';
+
+	/// en: 'Recent'
+	String get recentChannels => 'Recent';
+
+	/// en: 'Groups'
+	String get groups => 'Groups';
+
+	/// en: 'Preview Guide'
+	String get previewGuide => 'Preview Guide';
+
+	/// en: 'Overlay Guide'
+	String get overlayGuide => 'Overlay Guide';
+
+	/// en: 'Channels'
+	String get channelList => 'Channels';
+
+	/// en: 'Quick Settings'
+	String get quickSettings => 'Quick Settings';
+
+	/// en: 'Previous'
+	String get previousChannel => 'Previous';
+
+	/// en: 'Up Next: ${title}'
+	String upNext({required Object title}) => 'Up Next: ${title}';
+
+	/// en: 'Tuning ${channel}...'
+	String tuning({required Object channel}) => 'Tuning ${channel}...';
+
+	/// en: 'Press OK again for full screen'
+	String get selectToWatchFullScreen => 'Press OK again for full screen';
+
+	/// en: 'OK: Preview / Watch • Left: Groups • Back: Exit'
+	String get previewHint => 'OK: Preview / Watch  •  Left: Groups  •  Back: Exit';
+
+	/// en: 'OK: Watch • Back: Full Screen • Menu: Settings'
+	String get overlayHint => 'OK: Watch  •  Back: Full Screen  •  Menu: Settings';
+
+	/// en: 'Guide Opacity'
+	String get guideOpacity => 'Guide Opacity';
+
+	/// en: 'Frosted Glass Blur'
+	String get frostedBlur => 'Frosted Glass Blur';
+
+	/// en: 'Disabled by default on low-end TV devices for smooth video'
+	String get frostedBlurSubtitle => 'Disabled by default on low-end TV devices for smooth video';
+
+	/// en: 'Auto-Preview on Focus'
+	String get autoPreviewOnFocus => 'Auto-Preview on Focus';
+
+	/// en: 'Automatically tune highlighted channels in Preview Guide'
+	String get autoPreviewSubtitle => 'Automatically tune highlighted channels in Preview Guide';
+
+	/// en: 'Audio'
+	String get audioTrack => 'Audio';
+
+	/// en: 'Subtitles'
+	String get subtitles => 'Subtitles';
+
+	/// en: 'Off'
+	String get off => 'Off';
+
+	/// en: 'Mute'
+	String get mute => 'Mute';
+
+	/// en: 'Unmute'
+	String get unmute => 'Unmute';
+
+	/// en: 'Exit Live TV'
+	String get exitLiveTv => 'Exit Live TV';
+
+	/// en: 'Open Live TV Guide'
+	String get enterLiveTv => 'Open Live TV Guide';
+
+	/// en: 'HD'
+	String get hdBadge => 'HD';
 }
 
 // Path: collections
@@ -9681,6 +9769,32 @@ extension on Translations {
 			'liveTv.failedToBuildStreamUrl' => 'Could not build the stream URL',
 			'liveTv.playbackStartFailed' => ({required Object reason}) => 'Couldn\'t start the channel: ${reason}',
 			'liveTv.channelSwitchFailed' => ({required Object reason}) => 'Couldn\'t switch channel: ${reason}',
+			'liveTvGuide.allChannels' => 'All Channels',
+			'liveTvGuide.recentChannels' => 'Recent',
+			'liveTvGuide.groups' => 'Groups',
+			'liveTvGuide.previewGuide' => 'Preview Guide',
+			'liveTvGuide.overlayGuide' => 'Overlay Guide',
+			'liveTvGuide.channelList' => 'Channels',
+			'liveTvGuide.quickSettings' => 'Quick Settings',
+			'liveTvGuide.previousChannel' => 'Previous',
+			'liveTvGuide.upNext' => ({required Object title}) => 'Up Next: ${title}',
+			'liveTvGuide.tuning' => ({required Object channel}) => 'Tuning ${channel}...',
+			'liveTvGuide.selectToWatchFullScreen' => 'Press OK again for full screen',
+			'liveTvGuide.previewHint' => 'OK: Preview / Watch  •  Left: Groups  •  Back: Exit',
+			'liveTvGuide.overlayHint' => 'OK: Watch  •  Back: Full Screen  •  Menu: Settings',
+			'liveTvGuide.guideOpacity' => 'Guide Opacity',
+			'liveTvGuide.frostedBlur' => 'Frosted Glass Blur',
+			'liveTvGuide.frostedBlurSubtitle' => 'Disabled by default on low-end TV devices for smooth video',
+			'liveTvGuide.autoPreviewOnFocus' => 'Auto-Preview on Focus',
+			'liveTvGuide.autoPreviewSubtitle' => 'Automatically tune highlighted channels in Preview Guide',
+			'liveTvGuide.audioTrack' => 'Audio',
+			'liveTvGuide.subtitles' => 'Subtitles',
+			'liveTvGuide.off' => 'Off',
+			'liveTvGuide.mute' => 'Mute',
+			'liveTvGuide.unmute' => 'Unmute',
+			'liveTvGuide.exitLiveTv' => 'Exit Live TV',
+			'liveTvGuide.enterLiveTv' => 'Open Live TV Guide',
+			'liveTvGuide.hdBadge' => 'HD',
 			'collections.title' => 'Collections',
 			'collections.collection' => 'Collection',
 			'collections.empty' => 'Collection is empty',
@@ -10150,6 +10264,8 @@ extension on Translations {
 			'performanceOverlay.dvRouteDecoder' => 'Dolby Vision decoder',
 			'performanceOverlay.dvRouteDecoderP81' => 'Dolby Vision decoder (P7→8.1)',
 			'performanceOverlay.dvRouteBaseLayer' => 'Base layer',
+			_ => null,
+		} ?? switch (path) {
 			'performanceOverlay.dvRouteBaseLayerHdr10' => 'HDR10 base layer',
 			'performanceOverlay.dvRouteBaseLayerHlg' => 'HLG base layer',
 			'performanceOverlay.dvRouteBaseLayerSdr' => 'SDR base layer',
@@ -10176,8 +10292,6 @@ extension on Translations {
 			'performanceOverlay.cacheLimit' => 'Cache Limit',
 			'performanceOverlay.speed' => 'Speed',
 			'performanceOverlay.player' => 'Player',
-			_ => null,
-		} ?? switch (path) {
 			'performanceOverlay.playMethod' => 'Play Method',
 			'performanceOverlay.memory' => 'Memory',
 			'performanceOverlay.uiFps' => 'UI FPS',
