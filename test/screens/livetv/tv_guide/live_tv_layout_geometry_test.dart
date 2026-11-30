@@ -279,7 +279,8 @@ void main() {
           expect(right, lessThanOrEqualTo((logicalSize.width * dpr).ceil()));
           expect(bottom, lessThanOrEqualTo((logicalSize.height * dpr).ceil()));
 
-          // Unmount before shutting down mock channels
+          // Close PiP cleanly while mock channels are still attached before unmounting.
+          await tester.runAsync(() => LiveTvPipController.instance.closePip());
           await tester.pumpWidget(const SizedBox.shrink());
           await tester.pump();
         } finally {
@@ -288,4 +289,127 @@ void main() {
       },
     );
   });
+
+  testWidgets('LiveTvPipHost works on narrow Android portrait (360x800 @ 3.0x) without reparenting child state', (
+    tester,
+  ) async {
+    const logicalSize = Size(360, 800);
+    const dpr = 3.0;
+    tester.view.devicePixelRatio = dpr;
+    tester.view.physicalSize = Size(logicalSize.width * dpr, logicalSize.height * dpr);
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final ch1 = LiveTvChannel(key: '1', number: '4.1', callSign: 'NBC', title: 'NBC HD');
+    final guide = LiveTvGuideController()..seedForTest(channels: [ch1]);
+    final navKey = GlobalKey<NavigatorState>();
+    final sentRects = <Map<Object?, Object?>>[];
+    var childInits = 0;
+    var childDisposes = 0;
+
+    await withMockPlayerChannels(
+      methodChannelName: 'com.plezy/exo_player',
+      eventChannelName: 'com.plezy/exo_player/events',
+      methodHandler: (MethodCall call) async {
+        if (call.method == 'setVideoRect' && call.arguments is Map) {
+          sentRects.add(Map<Object?, Object?>.from(call.arguments as Map));
+        }
+        return call.method == 'initialize' ? true : null;
+      },
+      testBody: () async {
+        final playerCtrl = LiveTvPlayerController(
+          playerFactory: ({required useExoPlayer, required hardwareDecoding}) => PlayerAndroid(),
+          sessionStarterOverride: (_) async => _StubLiveSession(),
+          manageCoordinator: false,
+        );
+
+        try {
+          await tester.runAsync(() => playerCtrl.tuneChannel(ch1));
+
+          // Mount LiveTvPipHost while PiP is INACTIVE first (matches real app boot).
+          await tester.pumpWidget(
+            TranslationProvider(
+              child: MaterialApp(
+                home: LiveTvPipHost(
+                  navigatorKey: navKey,
+                  child: _ChildLifecycleProbe(onInit: () => childInits++, onDispose: () => childDisposes++),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          expect(childInits, 1);
+          expect(childDisposes, 0);
+
+          // Activate PiP on narrow 360dp portrait phone: must NOT throw ArgumentError
+          // from clamp() and must NOT dispose/reparent the hosted Navigator subtree.
+          LiveTvPipController.instance.enterPip(playerController: playerCtrl, guideController: guide);
+          await tester.pump();
+          await tester.pump();
+
+          expect(tester.takeException(), isNull);
+          expect(childInits, 1);
+          expect(childDisposes, 0);
+          expect(find.text('Hosted Navigator'), findsOneWidget);
+          expect(find.byTooltip(t.liveTvGuide.closePip), findsOneWidget);
+
+          expect(sentRects, isNotEmpty);
+          final pipCall = sentRects.last;
+          final left = pipCall['left'] as int;
+          final top = pipCall['top'] as int;
+          final right = pipCall['right'] as int;
+          final bottom = pipCall['bottom'] as int;
+          expect(right - left, greaterThan(200));
+          expect(bottom - top, greaterThan(100));
+          expect(left, greaterThan(0));
+          expect(top, greaterThan(0));
+          expect(right, lessThanOrEqualTo((logicalSize.width * dpr).ceil()));
+          expect(bottom, lessThanOrEqualTo((logicalSize.height * dpr).ceil()));
+
+          // Closing PiP must also keep the hosted subtree mounted cleanly.
+          await tester.runAsync(() => LiveTvPipController.instance.closePip());
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+          expect(childInits, 1);
+          expect(childDisposes, 0);
+
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump();
+        } finally {
+          await tester.runAsync(() => LiveTvPipController.instance.closePip());
+        }
+      },
+    );
+  });
+}
+
+class _ChildLifecycleProbe extends StatefulWidget {
+  final VoidCallback onInit;
+  final VoidCallback onDispose;
+
+  const _ChildLifecycleProbe({required this.onInit, required this.onDispose});
+
+  @override
+  State<_ChildLifecycleProbe> createState() => _ChildLifecycleProbeState();
+}
+
+class _ChildLifecycleProbeState extends State<_ChildLifecycleProbe> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onInit();
+  }
+
+  @override
+  void dispose() {
+    widget.onDispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return const Scaffold(body: Center(child: Text('Hosted Navigator')));
+  }
 }

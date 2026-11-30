@@ -254,10 +254,12 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
     if (!_initialized || _exiting || _player.player == null) return;
     _exiting = true;
     _handedOffToPip = true;
-    LiveTvPipController.instance.enterPip(playerController: _player, guideController: _guide);
+    // Pop the full-screen VideoPlayerRoute FIRST so its Video widget unmounts
+    // before LiveTvPipHost mounts the corner PiP Video and dispatches setVideoRect.
     if (mounted) {
       Navigator.of(context).pop(false);
     }
+    LiveTvPipController.instance.enterPip(playerController: _player, guideController: _guide);
   }
 
   Future<void> _openSleepTimerDialog() async {

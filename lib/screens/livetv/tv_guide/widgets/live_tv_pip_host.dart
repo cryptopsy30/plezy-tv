@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -59,13 +60,26 @@ class _LiveTvPipHostState extends State<LiveTvPipHost> {
 
   Rect _computePipRect(Size screenSize, EdgeInsets safePadding) {
     final isDesktop = PlatformDetector.isDesktopOS();
-    final width = (isDesktop ? 340.0 : 256.0).clamp(180.0, screenSize.width * 0.45);
-    final height = width * (9.0 / 16.0);
-    const margin = 20.0;
+    final margin = isDesktop ? 20.0 : 12.0;
+    final availableW = math.max(80.0, screenSize.width - safePadding.left - safePadding.right - margin * 2);
+    final availableH = math.max(45.0, screenSize.height - safePadding.top - safePadding.bottom - margin * 2);
+    // Avoid unsafe clamp(min, max) when portrait phone width * ratio < min:
+    // on < 400dp Android phones, clamp(180, width * 0.45) threw ArgumentError
+    // inside the root host build, blanking the entire navigator to black.
+    final maxWidth = math.min(availableW, math.max(120.0, screenSize.width * (isDesktop ? 0.45 : 0.56)));
+    final preferredWidth = isDesktop ? 340.0 : 210.0;
+    var width = math.min(preferredWidth, maxWidth);
+    var height = width * (9.0 / 16.0);
+    final maxHeight = math.max(68.0, availableH * 0.45);
+    if (height > maxHeight) {
+      height = maxHeight;
+      width = math.min(availableW, height * (16.0 / 9.0));
+    }
+
     final minX = safePadding.left + margin;
     final minY = safePadding.top + margin;
-    final maxX = (screenSize.width - safePadding.right - width - margin).clamp(minX, screenSize.width);
-    final maxY = (screenSize.height - safePadding.bottom - height - margin).clamp(minY, screenSize.height);
+    final maxX = math.max(minX, screenSize.width - safePadding.right - width - margin);
+    final maxY = math.max(minY, screenSize.height - safePadding.bottom - height - margin);
 
     final custom = _pip.customTopLeft;
     final left = custom == null ? maxX : custom.dx.clamp(minX, maxX);
@@ -92,142 +106,154 @@ class _LiveTvPipHostState extends State<LiveTvPipHost> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_pip.isActive) return widget.child;
-
     final playerCtrl = _pip.playerController;
     final activePlayer = playerCtrl?.player;
-    if (playerCtrl == null || activePlayer == null) return widget.child;
+    final pipActive = _pip.isActive && playerCtrl != null && activePlayer != null;
 
     final size = MediaQuery.sizeOf(context);
     final safe = MediaQuery.paddingOf(context);
-    final pipRect = _computePipRect(size, safe);
-    final channel = playerCtrl.currentChannel ?? playerCtrl.displayChannel;
+    final pipRect = pipActive ? _computePipRect(size, safe) : Rect.zero;
+    final channel = pipActive ? (playerCtrl.currentChannel ?? playerCtrl.displayChannel) : null;
 
+    // Keep the Stack -> ClipPath -> widget.child shape invariant across PiP
+    // toggles (using stable keys) so toggling PiP never reparents or resets
+    // the nested Navigator / MainScreen subtree mid-pop.
     return Stack(
       fit: StackFit.expand,
       children: [
         // 1. Hardware video surface positioned at the corner PiP rect.
-        Positioned.fromRect(
-          rect: pipRect,
-          child: Video(
-            player: activePlayer,
-            backgroundColor: Colors.black,
-            hasFirstFrame: playerCtrl.hasFirstFrameListenable,
-          ),
-        ),
+        if (pipActive)
+          Positioned.fromRect(
+            key: const ValueKey('live_tv_pip_video'),
+            rect: pipRect,
+            child: Video(
+              player: activePlayer,
+              backgroundColor: Colors.black,
+              hasFirstFrame: playerCtrl.hasFirstFrameListenable,
+            ),
+          )
+        else
+          const SizedBox.shrink(key: ValueKey('live_tv_pip_video_off')),
 
         // 2. Underlying Plezy app UI with a transparent cutout punched at pipRect.
-        ClipPath(clipper: _PipCutoutClipper(pipRect), child: widget.child),
+        ClipPath(
+          key: const ValueKey('live_tv_pip_content'),
+          clipBehavior: pipActive ? Clip.antiAlias : Clip.none,
+          clipper: pipActive ? _PipCutoutClipper(pipRect) : null,
+          child: widget.child,
+        ),
 
         // 3. Interactive PiP border, drag surface, and quick controls.
-        Positioned.fromRect(
-          rect: pipRect,
-          child: MouseRegion(
-            cursor: PlatformDetector.isDesktopOS() ? SystemMouseCursors.move : MouseCursor.defer,
-            onEnter: (_) => setState(() => _hovered = true),
-            onExit: (_) => setState(() => _hovered = false),
-            child: Listener(
-              onPointerSignal: PlatformDetector.isDesktopOS()
-                  ? (event) {
-                      if (event is PointerScrollEvent && event.scrollDelta.dy != 0) {
-                        playerCtrl.adjustVolume(event.scrollDelta.dy < 0 ? 5.0 : -5.0);
-                      }
-                    }
-                  : null,
-              child: GestureDetector(
-                onDoubleTap: () => unawaited(_expandToLiveTv()),
-                onPanUpdate: PlatformDetector.isDesktopOS()
-                    ? (details) {
-                        _pip.updatePosition(Offset(pipRect.left + details.delta.dx, pipRect.top + details.delta.dy));
+        if (pipActive)
+          Positioned.fromRect(
+            key: const ValueKey('live_tv_pip_chrome'),
+            rect: pipRect,
+            child: MouseRegion(
+              cursor: PlatformDetector.isDesktopOS() ? SystemMouseCursors.move : MouseCursor.defer,
+              onEnter: (_) => setState(() => _hovered = true),
+              onExit: (_) => setState(() => _hovered = false),
+              child: Listener(
+                onPointerSignal: PlatformDetector.isDesktopOS()
+                    ? (event) {
+                        if (event is PointerScrollEvent && event.scrollDelta.dy != 0) {
+                          playerCtrl.adjustVolume(event.scrollDelta.dy < 0 ? 5.0 : -5.0);
+                        }
                       }
                     : null,
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: Colors.transparent,
-                    borderRadius: const BorderRadius.all(Radius.circular(10)),
-                    border: Border.fromBorderSide(
-                      BorderSide(
-                        color: _hovered ? LiveTvGuidePalette.accent : const Color(0x88EDEDED),
-                        width: _hovered ? 2 : 1.5,
+                child: GestureDetector(
+                  onDoubleTap: () => unawaited(_expandToLiveTv()),
+                  onPanUpdate: (details) {
+                    _pip.updatePosition(Offset(pipRect.left + details.delta.dx, pipRect.top + details.delta.dy));
+                  },
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: Colors.transparent,
+                      borderRadius: const BorderRadius.all(Radius.circular(10)),
+                      border: Border.fromBorderSide(
+                        BorderSide(
+                          color: _hovered ? LiveTvGuidePalette.accent : const Color(0x88EDEDED),
+                          width: _hovered ? 2 : 1.5,
+                        ),
                       ),
                     ),
-                  ),
-                  child: Stack(
-                    children: [
-                      // Top-left channel badge
-                      Positioned(
-                        left: 8,
-                        top: 8,
-                        right: 92,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                          decoration: const BoxDecoration(
-                            color: Color(0xCC000000),
-                            borderRadius: BorderRadius.all(Radius.circular(6)),
+                    child: Stack(
+                      children: [
+                        // Top-left channel badge
+                        Positioned(
+                          left: 8,
+                          top: 8,
+                          right: 92,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                            decoration: const BoxDecoration(
+                              color: Color(0xCC000000),
+                              borderRadius: BorderRadius.all(Radius.circular(6)),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 6,
+                                  height: 6,
+                                  decoration: const BoxDecoration(
+                                    color: LiveTvGuidePalette.liveRed,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 5),
+                                Flexible(
+                                  child: Text(
+                                    channel?.displayName ?? t.liveTv.live,
+                                    style: const TextStyle(
+                                      color: LiveTvGuidePalette.textPrimary,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
+                        ),
+
+                        // Top-right actions: Mute, Expand to Live TV, Close PiP
+                        Positioned(
+                          right: 6,
+                          top: 6,
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Container(
-                                width: 6,
-                                height: 6,
-                                decoration: const BoxDecoration(
-                                  color: LiveTvGuidePalette.liveRed,
-                                  shape: BoxShape.circle,
-                                ),
+                              _PipIconButton(
+                                icon: playerCtrl.isMuted ? Symbols.volume_off_rounded : Symbols.volume_up_rounded,
+                                tooltip: playerCtrl.isMuted ? t.liveTvGuide.unmute : t.liveTvGuide.mute,
+                                onTap: () => unawaited(playerCtrl.toggleMute()),
                               ),
-                              const SizedBox(width: 5),
-                              Flexible(
-                                child: Text(
-                                  channel?.displayName ?? t.liveTv.live,
-                                  style: const TextStyle(
-                                    color: LiveTvGuidePalette.textPrimary,
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
+                              const SizedBox(width: 4),
+                              _PipIconButton(
+                                icon: Symbols.open_in_full_rounded,
+                                tooltip: t.liveTvGuide.returnToLiveTv,
+                                onTap: () => unawaited(_expandToLiveTv()),
+                              ),
+                              const SizedBox(width: 4),
+                              _PipIconButton(
+                                icon: Symbols.close_rounded,
+                                tooltip: t.liveTvGuide.closePip,
+                                onTap: () => unawaited(_pip.closePip()),
                               ),
                             ],
                           ),
                         ),
-                      ),
-
-                      // Top-right actions: Mute, Expand to Live TV, Close PiP
-                      Positioned(
-                        right: 6,
-                        top: 6,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _PipIconButton(
-                              icon: playerCtrl.isMuted ? Symbols.volume_off_rounded : Symbols.volume_up_rounded,
-                              tooltip: playerCtrl.isMuted ? t.liveTvGuide.unmute : t.liveTvGuide.mute,
-                              onTap: () => unawaited(playerCtrl.toggleMute()),
-                            ),
-                            const SizedBox(width: 4),
-                            _PipIconButton(
-                              icon: Symbols.open_in_full_rounded,
-                              tooltip: t.liveTvGuide.returnToLiveTv,
-                              onTap: () => unawaited(_expandToLiveTv()),
-                            ),
-                            const SizedBox(width: 4),
-                            _PipIconButton(
-                              icon: Symbols.close_rounded,
-                              tooltip: t.liveTvGuide.closePip,
-                              onTap: () => unawaited(_pip.closePip()),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-        ),
+          )
+        else
+          const SizedBox.shrink(key: ValueKey('live_tv_pip_chrome_off')),
       ],
     );
   }

@@ -29,6 +29,7 @@ class LiveTvPipController extends ChangeNotifier {
   LiveTvGuideController? _guideController;
   bool _isActive = false;
   Offset? _customTopLeft;
+  Future<void>? _closingFuture;
 
   bool get isActive => _isActive && _playerController != null && _guideController != null;
   LiveTvPlayerController? get playerController => _playerController;
@@ -66,20 +67,32 @@ class LiveTvPipController extends ChangeNotifier {
   }
 
   /// Close PiP, stop the live stream, release the Plex tuner, and dispose controllers.
-  Future<void> closePip() async {
+  Future<void> closePip() {
     final player = _playerController;
     final guide = _guideController;
+    if (player == null && guide == null && !_isActive) {
+      return _closingFuture ?? Future<void>.value();
+    }
     _detachListeners();
     _playerController = null;
     _guideController = null;
     _isActive = false;
     notifyListeners();
 
-    if (player != null) {
-      await player.shutdown();
-      player.dispose();
-    }
-    guide?.dispose();
+    final future = () async {
+      if (player != null) {
+        await player.shutdown();
+        player.dispose();
+      }
+      guide?.dispose();
+    }();
+    _closingFuture = future;
+    unawaited(
+      future.whenComplete(() {
+        if (identical(_closingFuture, future)) _closingFuture = null;
+      }),
+    );
+    return future;
   }
 
   void _handleExternalShutdown() {
