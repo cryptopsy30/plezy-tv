@@ -12,6 +12,7 @@ import '../../../../providers/multi_server_provider.dart';
 import '../../../../services/livetv/live_tv_history_store.dart';
 import '../../../../services/playback_coordinator.dart';
 import '../../../../services/settings_service.dart';
+import '../../../../services/video_volume_controller.dart';
 import '../../../../utils/app_logger.dart';
 import '../../../../utils/live_tv_player_navigation.dart';
 
@@ -34,6 +35,7 @@ class LiveTvPlayerController extends ChangeNotifier {
   final bool _manageCoordinator;
 
   Player? _player;
+  VideoVolumeController? _volumeController;
   LiveTvPlaybackSession? _session;
   LiveTvChannel? _currentChannel;
   LiveTvChannel? _tuningChannel;
@@ -48,6 +50,7 @@ class LiveTvPlayerController extends ChangeNotifier {
   // instead of exposing the unpainted white view background behind Flutter.
   final ValueNotifier<bool> _hasFirstFrameNotifier = ValueNotifier<bool>(false);
   bool _isMuted = false;
+  bool _volumeAppliedToPlayer = false;
   bool _isZapBannerVisible = false;
   String? _errorKey;
   int _errorSequence = 0;
@@ -86,6 +89,7 @@ class LiveTvPlayerController extends ChangeNotifier {
   }
 
   Player? get player => _player;
+  VideoVolumeController? get volumeController => _volumeController;
   LiveTvChannel? get currentChannel => _currentChannel;
   LiveTvChannel? get tuningChannel => _tuningChannel;
   LiveTvChannel? get previousChannel => _previousChannel;
@@ -97,7 +101,7 @@ class LiveTvPlayerController extends ChangeNotifier {
   bool get isBuffering => _isBuffering;
   bool get hasFirstFrame => _hasFirstFrameNotifier.value;
   ValueListenable<bool> get hasFirstFrameListenable => _hasFirstFrameNotifier;
-  bool get isMuted => _isMuted;
+  bool get isMuted => _volumeController != null ? _volumeController!.value == 0 : _isMuted;
   bool get isZapBannerVisible => _isZapBannerVisible;
   bool get isPlaying => _player?.state.playing ?? false;
   String? get errorKey => _errorKey;
@@ -121,6 +125,13 @@ class LiveTvPlayerController extends ChangeNotifier {
     final hwdec = settings?.read(SettingsService.enableHardwareDecoding) ?? true;
     final created = _playerFactory(useExoPlayer: useExo, hardwareDecoding: hwdec);
     _player = created;
+    _volumeAppliedToPlayer = false;
+    if (settings != null) {
+      final maxVolume = settings.read(SettingsService.maxVolume);
+      final savedVolume = settings.read(SettingsService.volume).clamp(0.0, maxVolume.toDouble()).toDouble();
+      _volumeController = VideoVolumeController(player: created, settings: settings, initialVolume: savedVolume)
+        ..addListener(_onVolumeChanged);
+    }
 
     _bufferingSub = created.streams.buffering.listen((buffering) {
       if (_disposed || _isBuffering == buffering) return;
@@ -223,12 +234,27 @@ class LiveTvPlayerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void _onVolumeChanged() {
+    if (!_disposed) notifyListeners();
+  }
+
   Future<void> toggleMute() async {
     final p = _player;
     if (p == null || _disposed) return;
+    final volumeCtrl = _volumeController;
+    if (volumeCtrl != null) {
+      volumeCtrl.toggleMute();
+      return;
+    }
     _isMuted = !_isMuted;
     await p.setVolume(_isMuted ? 0.0 : 100.0);
     notifyListeners();
+  }
+
+  /// Adjust player volume by [delta] percentage points (desktop slider/wheel/keys).
+  void adjustVolume(double delta) {
+    if (_disposed) return;
+    _volumeController?.adjust(delta);
   }
 
   Future<void> selectAudioTrack(AudioTrack track) async {
@@ -319,6 +345,24 @@ class LiveTvPlayerController extends ChangeNotifier {
         await activePlayer.setProperty('force-seekable', 'no');
       } catch (_) {
         // Non-mpv backends ignore mpv-specific properties.
+      }
+
+      if (!_volumeAppliedToPlayer) {
+        _volumeAppliedToPlayer = true;
+        final settings = SettingsService.instanceOrNull;
+        if (settings != null) {
+          final maxVolume = settings.read(SettingsService.maxVolume);
+          try {
+            await activePlayer.setProperty('volume-max', maxVolume.toString());
+          } catch (_) {
+            // Non-mpv backends ignore volume-max.
+          }
+          final savedVolume = settings.read(SettingsService.volume);
+          final targetVol = (_volumeController?.value ?? savedVolume).clamp(0.0, maxVolume.toDouble()).toDouble();
+          try {
+            await activePlayer.setVolume(targetVol);
+          } catch (_) {}
+        }
       }
 
       await activePlayer.open(Media(streamUrl, headers: const {'Accept-Language': 'en'}), isLive: true, play: true);
@@ -506,6 +550,14 @@ class LiveTvPlayerController extends ChangeNotifier {
     _tracksSub = null;
     await _trackSelectionSub?.cancel();
     _trackSelectionSub = null;
+
+    final volumeCtrl = _volumeController;
+    _volumeController = null;
+    _volumeAppliedToPlayer = false;
+    if (volumeCtrl != null) {
+      volumeCtrl.removeListener(_onVolumeChanged);
+      volumeCtrl.dispose();
+    }
 
     final activePlayer = _player;
     _player = null;

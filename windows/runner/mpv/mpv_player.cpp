@@ -597,6 +597,10 @@ bool MpvPlayer::Initialize(HWND view) {
 
     mpv_set_option_string(mpv_, "vo", "gpu-next");
     mpv_set_option_string(mpv_, "gpu-api", "auto");
+    // Flutter owns pointer hit-testing and cursor visibility on Windows; keep
+    // mpv's win32 VO from mutating the Win32 cursor state during stream loads.
+    mpv_set_option_string(mpv_, "input-cursor", "no");
+    mpv_set_option_string(mpv_, "cursor-autohide", "no");
     // hwdec is set from Flutter via setProperty based on user preference
   }
 
@@ -762,9 +766,14 @@ void MpvPlayer::SetRect(RECT rect, double device_pixel_ratio) {
 }
 
 void MpvPlayer::SetVisible(bool visible) {
-  if (hwnd_) {
-    ::ShowWindow(hwnd_, visible ? SW_SHOW : SW_HIDE);
-  }
+  if (!hwnd_) return;
+  // Avoid redundant ShowWindow calls on an already-visible host HWND: during
+  // live channel switches, ShowWindow can synchronously dispatch messages to
+  // mpv's inner VO window on its own thread while D3D11 is reinitializing,
+  // briefly stalling the Flutter UI thread and triggering Windows' wait cursor.
+  const bool currently_visible = ::IsWindowVisible(hwnd_) != FALSE;
+  if (currently_visible == visible) return;
+  ::ShowWindow(hwnd_, visible ? SW_SHOW : SW_HIDE);
 }
 
 void MpvPlayer::SetLogLevel(const std::string& level) {

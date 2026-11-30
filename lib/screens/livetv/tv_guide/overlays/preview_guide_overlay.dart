@@ -7,8 +7,12 @@ import '../../../../i18n/strings.g.dart';
 import '../../../../models/livetv_channel.dart';
 import '../../../../models/livetv_guide/live_tv_guide_models.dart';
 import '../../../../models/livetv_program.dart';
+import '../../../../services/video_volume_controller.dart';
+import '../../../../utils/platform_detector.dart';
 import '../../../../widgets/app_icon.dart';
+import '../../../../widgets/clickable_cursor.dart';
 import '../../../../widgets/system_clock.dart';
+import '../../../../widgets/video_controls/widgets/volume_control.dart';
 import '../widgets/channel_logo_badge.dart';
 import '../widgets/epg_grid_view.dart';
 
@@ -49,6 +53,7 @@ class PreviewGuideOverlay extends StatefulWidget {
   final bool isLoadingPrograms;
   final String? loadError;
   final bool sidebarExpanded;
+  final VideoVolumeController? volumeController;
   final ValueChanged<bool> onSidebarExpandedChanged;
   final ValueChanged<String> onSelectGroup;
   final ValueChanged<LiveTvChannel> onSelectChannel;
@@ -75,6 +80,7 @@ class PreviewGuideOverlay extends StatefulWidget {
     required this.isLoadingPrograms,
     required this.loadError,
     required this.sidebarExpanded,
+    this.volumeController,
     required this.onSidebarExpandedChanged,
     required this.onSelectGroup,
     required this.onSelectChannel,
@@ -461,60 +467,78 @@ class _PreviewGuideOverlayState extends State<PreviewGuideOverlay> {
       children: [
         Row(
           children: [
-            GestureDetector(
-              onTap: widget.onExitLiveTv,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: const BoxDecoration(
-                  color: LiveTvGuidePalette.surfaceElevated,
-                  borderRadius: BorderRadius.all(Radius.circular(8)),
-                  border: Border.fromBorderSide(BorderSide(color: LiveTvGuidePalette.borderSubtle)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const AppIcon(Symbols.arrow_back_rounded, size: 16, color: LiveTvGuidePalette.textPrimary),
-                    const SizedBox(width: 6),
-                    Text(
-                      t.liveTvGuide.exitLiveTv,
-                      style: const TextStyle(
-                        color: LiveTvGuidePalette.textPrimary,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
+            ClickableCursor(
+              child: GestureDetector(
+                onTap: widget.onExitLiveTv,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: const BoxDecoration(
+                    color: LiveTvGuidePalette.surfaceElevated,
+                    borderRadius: BorderRadius.all(Radius.circular(8)),
+                    border: Border.fromBorderSide(BorderSide(color: LiveTvGuidePalette.borderSubtle)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const AppIcon(Symbols.arrow_back_rounded, size: 16, color: LiveTvGuidePalette.textPrimary),
+                      const SizedBox(width: 6),
+                      Text(
+                        t.liveTvGuide.exitLiveTv,
+                        style: const TextStyle(
+                          color: LiveTvGuidePalette.textPrimary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
             const SizedBox(width: 8),
-            GestureDetector(
-              onTap: () => widget.onSidebarExpandedChanged(!widget.sidebarExpanded),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            ClickableCursor(
+              child: GestureDetector(
+                onTap: () => widget.onSidebarExpandedChanged(!widget.sidebarExpanded),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: const BoxDecoration(
+                    color: LiveTvGuidePalette.surfaceElevated,
+                    borderRadius: BorderRadius.all(Radius.circular(8)),
+                    border: Border.fromBorderSide(BorderSide(color: LiveTvGuidePalette.borderSubtle)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const AppIcon(Symbols.menu_rounded, size: 16, color: LiveTvGuidePalette.accent),
+                      const SizedBox(width: 6),
+                      Text(
+                        t.liveTvGuide.groups,
+                        style: const TextStyle(
+                          color: LiveTvGuidePalette.textPrimary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const Spacer(),
+            if (PlatformDetector.isDesktopOS() &&
+                widget.volumeController != null &&
+                MediaQuery.sizeOf(context).width >= 820) ...[
+              Container(
+                padding: const EdgeInsets.only(right: 10),
                 decoration: const BoxDecoration(
                   color: LiveTvGuidePalette.surfaceElevated,
                   borderRadius: BorderRadius.all(Radius.circular(8)),
                   border: Border.fromBorderSide(BorderSide(color: LiveTvGuidePalette.borderSubtle)),
                 ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const AppIcon(Symbols.menu_rounded, size: 16, color: LiveTvGuidePalette.accent),
-                    const SizedBox(width: 6),
-                    Text(
-                      t.liveTvGuide.groups,
-                      style: const TextStyle(
-                        color: LiveTvGuidePalette.textPrimary,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
+                child: VolumeControl(volumeController: widget.volumeController!),
               ),
-            ),
-            const Spacer(),
+              const SizedBox(width: 12),
+            ],
             const SystemClock(
               style: TextStyle(color: LiveTvGuidePalette.textPrimary, fontSize: 15, fontWeight: FontWeight.w700),
             ),

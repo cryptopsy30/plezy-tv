@@ -241,6 +241,23 @@ void main() {
             expect(controller.tuningChannel, isNull);
             expect(controller.errorKey, 'failedToStartChannel');
             expect(controller.errorSequence, seqBefore + 1);
+
+            // Volume controller adjusts, mutes, and restores preferred volume.
+            expect(controller.volumeController, isNotNull);
+            controller.adjustVolume(-25.0);
+            await controller.volumeController!.idle;
+            expect(controller.volumeController!.value, 75.0);
+            expect(controller.isMuted, isFalse);
+
+            await controller.toggleMute();
+            await controller.volumeController!.idle;
+            expect(controller.volumeController!.value, 0.0);
+            expect(controller.isMuted, isTrue);
+
+            await controller.toggleMute();
+            await controller.volumeController!.idle;
+            expect(controller.volumeController!.value, 75.0);
+            expect(controller.isMuted, isFalse);
           } finally {
             await controller.shutdown();
           }

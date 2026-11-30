@@ -1,5 +1,6 @@
 import 'dart:ui';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:material_symbols_icons/symbols.dart';
@@ -9,7 +10,11 @@ import '../../../../i18n/strings.g.dart';
 import '../../../../models/livetv_channel.dart';
 import '../../../../models/livetv_guide/live_tv_guide_models.dart';
 import '../../../../models/livetv_program.dart';
+import '../../../../services/video_volume_controller.dart';
+import '../../../../utils/platform_detector.dart';
 import '../../../../widgets/app_icon.dart';
+import '../../../../widgets/clickable_cursor.dart';
+import '../../../../widgets/video_controls/widgets/volume_control.dart';
 import '../widgets/channel_logo_badge.dart';
 
 /// Translucent bottom HUD shown on OK during full-screen playback.
@@ -26,6 +31,7 @@ class BottomInfoBar extends StatefulWidget {
   final bool hasPreviousChannel;
   final double opacity;
   final bool enableBlur;
+  final VideoVolumeController? volumeController;
   final ValueChanged<LiveTvChannel> onSelectRecent;
   final VoidCallback onPreviousChannel;
   final VoidCallback onToggleFavorite;
@@ -48,6 +54,7 @@ class BottomInfoBar extends StatefulWidget {
     required this.hasPreviousChannel,
     required this.opacity,
     required this.enableBlur,
+    this.volumeController,
     required this.onSelectRecent,
     required this.onPreviousChannel,
     required this.onToggleFavorite,
@@ -85,6 +92,8 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
     super.dispose();
   }
 
+  bool get _showDesktopVolumeSlider => PlatformDetector.isDesktopOS() && widget.volumeController != null;
+
   List<_QuickActionItem> _buildActions() => [
     _QuickActionItem(
       icon: Symbols.grid_view_rounded,
@@ -113,12 +122,13 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
       active: widget.isFavorite,
       onPressed: widget.onToggleFavorite,
     ),
-    _QuickActionItem(
-      icon: widget.isMuted ? Symbols.volume_off_rounded : Symbols.volume_up_rounded,
-      label: widget.isMuted ? t.liveTvGuide.unmute : t.liveTvGuide.mute,
-      active: widget.isMuted,
-      onPressed: widget.onToggleMute,
-    ),
+    if (!_showDesktopVolumeSlider)
+      _QuickActionItem(
+        icon: widget.isMuted ? Symbols.volume_off_rounded : Symbols.volume_up_rounded,
+        label: widget.isMuted ? t.liveTvGuide.unmute : t.liveTvGuide.mute,
+        active: widget.isMuted,
+        onPressed: widget.onToggleMute,
+      ),
     _QuickActionItem(
       icon: Symbols.tune_rounded,
       label: t.liveTvGuide.quickSettings,
@@ -209,123 +219,142 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Channel + Airing Info Header
-            if (channel != null)
+            // Channel + Airing Info Header (plus desktop Volume slider on the right)
+            if (channel != null || _showDesktopVolumeSlider)
               Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  ChannelLogoBadge(channel: channel, width: 56, height: 40),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Row(
-                          children: [
-                            if (channel.number != null && channel.number!.isNotEmpty) ...[
-                              Text(
-                                channel.number!,
-                                style: const TextStyle(
-                                  color: LiveTvGuidePalette.accent,
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w800,
+                  if (channel != null) ...[
+                    ChannelLogoBadge(channel: channel, width: 56, height: 40),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Row(
+                            children: [
+                              if (channel.number != null && channel.number!.isNotEmpty) ...[
+                                Text(
+                                  channel.number!,
+                                  style: const TextStyle(
+                                    color: LiveTvGuidePalette.accent,
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                              ],
+                              Flexible(
+                                child: Text(
+                                  channel.displayName,
+                                  style: const TextStyle(
+                                    color: LiveTvGuidePalette.textPrimary,
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                 ),
                               ),
-                              const SizedBox(width: 8),
-                            ],
-                            Flexible(
-                              child: Text(
-                                channel.displayName,
-                                style: const TextStyle(
-                                  color: LiveTvGuidePalette.textPrimary,
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: const BoxDecoration(
-                                color: LiveTvGuidePalette.liveRed,
-                                borderRadius: BorderRadius.all(Radius.circular(4)),
-                              ),
-                              child: Text(
-                                t.liveTv.live,
-                                style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800),
-                              ),
-                            ),
-                            if (channel.hd) ...[
-                              const SizedBox(width: 6),
+                              const SizedBox(width: 10),
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                 decoration: const BoxDecoration(
-                                  color: Color(0x24FFFFFF),
+                                  color: LiveTvGuidePalette.liveRed,
                                   borderRadius: BorderRadius.all(Radius.circular(4)),
                                 ),
                                 child: Text(
-                                  t.liveTvGuide.hdBadge,
+                                  t.liveTv.live,
                                   style: const TextStyle(
-                                    color: LiveTvGuidePalette.accent,
+                                    color: Colors.white,
                                     fontSize: 10,
                                     fontWeight: FontWeight.w800,
                                   ),
                                 ),
                               ),
-                            ],
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                widget.currentProgram?.displayTitle ?? t.liveTv.noPrograms,
-                                style: const TextStyle(
-                                  color: LiveTvGuidePalette.textPrimary,
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
+                              if (channel.hd) ...[
+                                const SizedBox(width: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  decoration: const BoxDecoration(
+                                    color: Color(0x24FFFFFF),
+                                    borderRadius: BorderRadius.all(Radius.circular(4)),
+                                  ),
+                                  child: Text(
+                                    t.liveTvGuide.hdBadge,
+                                    style: const TextStyle(
+                                      color: LiveTvGuidePalette.accent,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
                                 ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            if (timeRange.isNotEmpty) ...[
-                              const SizedBox(width: 12),
-                              Text(
-                                timeRange,
-                                style: const TextStyle(color: LiveTvGuidePalette.textSecondary, fontSize: 12),
-                              ),
+                              ],
                             ],
-                          ],
-                        ),
-                        if (progress != null) ...[
-                          const SizedBox(height: 6),
-                          ClipRRect(
-                            borderRadius: const BorderRadius.all(Radius.circular(3)),
-                            child: LinearProgressIndicator(
-                              value: progress,
-                              minHeight: 4,
-                              backgroundColor: const Color(0x33FFFFFF),
-                              color: LiveTvGuidePalette.accent,
+                          ),
+                          const SizedBox(height: 4),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  widget.currentProgram?.displayTitle ?? t.liveTv.noPrograms,
+                                  style: const TextStyle(
+                                    color: LiveTvGuidePalette.textPrimary,
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              if (timeRange.isNotEmpty) ...[
+                                const SizedBox(width: 12),
+                                Text(
+                                  timeRange,
+                                  style: const TextStyle(color: LiveTvGuidePalette.textSecondary, fontSize: 12),
+                                ),
+                              ],
+                            ],
+                          ),
+                          if (progress != null) ...[
+                            const SizedBox(height: 6),
+                            ClipRRect(
+                              borderRadius: const BorderRadius.all(Radius.circular(3)),
+                              child: LinearProgressIndicator(
+                                value: progress,
+                                minHeight: 4,
+                                backgroundColor: const Color(0x33FFFFFF),
+                                color: LiveTvGuidePalette.accent,
+                              ),
                             ),
-                          ),
+                          ],
+                          if (widget.nextProgram != null) ...[
+                            const SizedBox(height: 5),
+                            Text(
+                              t.liveTvGuide.upNext(title: widget.nextProgram!.displayTitle),
+                              style: const TextStyle(color: LiveTvGuidePalette.textSecondary, fontSize: 12),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
                         ],
-                        if (widget.nextProgram != null) ...[
-                          const SizedBox(height: 5),
-                          Text(
-                            t.liveTvGuide.upNext(title: widget.nextProgram!.displayTitle),
-                            style: const TextStyle(color: LiveTvGuidePalette.textSecondary, fontSize: 12),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                      ],
+                      ),
                     ),
-                  ),
+                  ] else
+                    const Spacer(),
+                  if (_showDesktopVolumeSlider) ...[
+                    const SizedBox(width: 18),
+                    Container(
+                      padding: const EdgeInsets.only(right: 12),
+                      decoration: const BoxDecoration(
+                        color: LiveTvGuidePalette.surfaceElevated,
+                        borderRadius: BorderRadius.all(Radius.circular(10)),
+                        border: Border.fromBorderSide(BorderSide(color: LiveTvGuidePalette.borderSubtle)),
+                      ),
+                      child: VolumeControl(volumeController: widget.volumeController!),
+                    ),
+                  ],
                 ],
               ),
 
@@ -376,34 +405,36 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
                   itemBuilder: (context, index) {
                     final recent = widget.recentChannels[index];
                     final focused = _focusedSection == 1 && index == _focusedRecentIndex;
-                    return GestureDetector(
-                      onTap: () => widget.onSelectRecent(recent),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: focused ? LiveTvGuidePalette.cellFocused : LiveTvGuidePalette.surfaceElevated,
-                          borderRadius: const BorderRadius.all(Radius.circular(10)),
-                          border: Border.fromBorderSide(
-                            BorderSide(
-                              color: focused ? LiveTvGuidePalette.accent : LiveTvGuidePalette.borderSubtle,
-                              width: focused ? 2 : 1,
-                            ),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            ChannelLogoBadge(channel: recent, width: 28, height: 20),
-                            const SizedBox(width: 8),
-                            Text(
-                              recent.displayName,
-                              style: const TextStyle(
-                                color: LiveTvGuidePalette.textPrimary,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
+                    return ClickableCursor(
+                      child: GestureDetector(
+                        onTap: () => widget.onSelectRecent(recent),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: focused ? LiveTvGuidePalette.cellFocused : LiveTvGuidePalette.surfaceElevated,
+                            borderRadius: const BorderRadius.all(Radius.circular(10)),
+                            border: Border.fromBorderSide(
+                              BorderSide(
+                                color: focused ? LiveTvGuidePalette.accent : LiveTvGuidePalette.borderSubtle,
+                                width: focused ? 2 : 1,
                               ),
                             ),
-                          ],
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              ChannelLogoBadge(channel: recent, width: 28, height: 20),
+                              const SizedBox(width: 8),
+                              Text(
+                                recent.displayName,
+                                style: const TextStyle(
+                                  color: LiveTvGuidePalette.textPrimary,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     );
@@ -419,6 +450,17 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
     if (widget.enableBlur) {
       bar = ClipRect(
         child: BackdropFilter(filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12), child: bar),
+      );
+    }
+
+    if (_showDesktopVolumeSlider) {
+      bar = Listener(
+        onPointerSignal: (event) {
+          if (event is PointerScrollEvent && event.scrollDelta.dy != 0) {
+            widget.volumeController?.adjust(event.scrollDelta.dy < 0 ? 5.0 : -5.0);
+          }
+        },
+        child: bar,
       );
     }
 
@@ -459,38 +501,44 @@ class _ActionPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-        decoration: BoxDecoration(
-          color: focused ? LiveTvGuidePalette.cellFocused : LiveTvGuidePalette.surfaceElevated,
-          borderRadius: const BorderRadius.all(Radius.circular(10)),
-          border: Border.fromBorderSide(
-            BorderSide(
-              color: focused ? LiveTvGuidePalette.accent : LiveTvGuidePalette.borderSubtle,
-              width: focused ? 2 : 1,
+    return ClickableCursor(
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          decoration: BoxDecoration(
+            color: focused ? LiveTvGuidePalette.cellFocused : LiveTvGuidePalette.surfaceElevated,
+            borderRadius: const BorderRadius.all(Radius.circular(10)),
+            border: Border.fromBorderSide(
+              BorderSide(
+                color: focused ? LiveTvGuidePalette.accent : LiveTvGuidePalette.borderSubtle,
+                width: focused ? 2 : 1,
+              ),
             ),
           ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            AppIcon(
-              item.icon,
-              size: 16,
-              color: item.active
-                  ? const Color(0xFFFACC15)
-                  : focused
-                  ? LiveTvGuidePalette.accent
-                  : LiveTvGuidePalette.textPrimary,
-            ),
-            const SizedBox(width: 8),
-            Text(
-              item.label,
-              style: const TextStyle(color: LiveTvGuidePalette.textPrimary, fontSize: 13, fontWeight: FontWeight.w600),
-            ),
-          ],
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AppIcon(
+                item.icon,
+                size: 16,
+                color: item.active
+                    ? const Color(0xFFFACC15)
+                    : focused
+                    ? LiveTvGuidePalette.accent
+                    : LiveTvGuidePalette.textPrimary,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                item.label,
+                style: const TextStyle(
+                  color: LiveTvGuidePalette.textPrimary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

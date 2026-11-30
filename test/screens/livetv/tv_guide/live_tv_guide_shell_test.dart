@@ -18,6 +18,7 @@ import 'package:plezy/screens/livetv/tv_guide/overlays/preview_guide_overlay.dar
 import 'package:plezy/screens/livetv/tv_guide/overlays/side_channel_drawer.dart';
 import 'package:plezy/screens/livetv/tv_guide/overlays/transparent_epg_overlay.dart';
 import 'package:plezy/services/settings_service.dart';
+import 'package:plezy/widgets/video_controls/widgets/volume_control.dart';
 
 import '../../../test_helpers/mock_player_channels.dart';
 import '../../../test_helpers/prefs.dart';
@@ -112,9 +113,10 @@ void main() {
             );
             await tester.pump();
 
-            // Starts in Preview Guide mode with channel & airing title visible
+            // Starts in Preview Guide mode with channel, airing title, and desktop volume slider visible
             expect(find.byType(PreviewGuideOverlay), findsOneWidget);
             expect(find.text('Evening News'), findsWidgets);
+            expect(find.byType(VolumeControl), findsOneWidget);
 
             // Expand to Full-Screen
             guide.enterFullscreen();
@@ -131,10 +133,11 @@ void main() {
             await tester.pump();
             expect(find.byType(SideChannelDrawer), findsOneWidget);
 
-            // Open Bottom Info Bar
+            // Open Bottom Info Bar (also renders desktop volume slider)
             guide.toggleBottomInfoBar();
             await tester.pump();
             expect(find.byType(BottomInfoBar), findsOneWidget);
+            expect(find.byType(VolumeControl), findsOneWidget);
             expect(guide.mode, LiveTvOverlayMode.bottomInfoBar);
 
             // Unmount before shutting down mock channels

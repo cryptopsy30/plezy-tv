@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -12,6 +13,7 @@ import '../../../models/livetv_guide/live_tv_guide_models.dart';
 import '../../../mpv/mpv.dart';
 import '../../../providers/multi_server_provider.dart';
 import '../../../services/livetv/live_tv_history_store.dart';
+import '../../../utils/platform_detector.dart';
 import '../../../utils/snackbar_helper.dart';
 import 'controllers/live_tv_guide_controller.dart';
 import 'controllers/live_tv_player_controller.dart';
@@ -291,6 +293,26 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
       return KeyEventResult.handled;
     }
 
+    // Desktop keyboard volume shortcuts (+ / - / volume keys).
+    if (PlatformDetector.isDesktopOS()) {
+      if (key == LogicalKeyboardKey.equal ||
+          key == LogicalKeyboardKey.numpadAdd ||
+          key == LogicalKeyboardKey.audioVolumeUp) {
+        _player.adjustVolume(5.0);
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.minus ||
+          key == LogicalKeyboardKey.numpadSubtract ||
+          key == LogicalKeyboardKey.audioVolumeDown) {
+        _player.adjustVolume(-5.0);
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.audioVolumeMute && event is KeyDownEvent) {
+        unawaited(_player.toggleMute());
+        return KeyEventResult.handled;
+      }
+    }
+
     return KeyEventResult.ignored;
   }
 
@@ -361,187 +383,206 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
       },
       child: Scaffold(
         backgroundColor: Colors.transparent,
-        body: Focus(
-          onKeyEvent: mode == LiveTvOverlayMode.fullscreen ? null : _handleGlobalOverlayKey,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              // Layer 1: Persistent Hardware Video Surface (Preview Box ↔ Full-Screen)
-              if (mode == LiveTvOverlayMode.previewGuide)
-                Positioned.fromRect(rect: previewRect, child: videoLayer)
-              else
-                Positioned.fill(child: videoLayer),
+        // Explicitly assert the standard arrow cursor on desktop so Windows'
+        // FLUTTERVIEW (registered with hCursor = NULL) never leaves a stale
+        // wait/spinner cursor stuck after channel switches or overlay changes.
+        body: MouseRegion(
+          cursor: PlatformDetector.isDesktopOS() ? SystemMouseCursors.basic : MouseCursor.defer,
+          child: Focus(
+            onKeyEvent: mode == LiveTvOverlayMode.fullscreen ? null : _handleGlobalOverlayKey,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                // Layer 1: Persistent Hardware Video Surface (Preview Box ↔ Full-Screen)
+                if (mode == LiveTvOverlayMode.previewGuide)
+                  Positioned.fromRect(rect: previewRect, child: videoLayer)
+                else
+                  Positioned.fill(child: videoLayer),
 
-              // Layer 2: Full-Screen Input Catcher (taps + D-pad + desktop shortcuts)
-              if (mode == LiveTvOverlayMode.fullscreen)
-                Positioned.fill(
-                  child: Focus(
-                    focusNode: _fullscreenFocusNode,
-                    autofocus: true,
-                    onKeyEvent: _handleFullscreenKey,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.translucent,
-                      onTap: _guide.toggleBottomInfoBar,
-                      onDoubleTap: _guide.toggleTransparentEpg,
-                      onLongPress: _guide.toggleTransparentEpg,
-                      child: const SizedBox.expand(),
+                // Layer 2: Full-Screen Input Catcher (taps + D-pad + desktop wheel/shortcuts)
+                if (mode == LiveTvOverlayMode.fullscreen)
+                  Positioned.fill(
+                    child: Focus(
+                      focusNode: _fullscreenFocusNode,
+                      autofocus: true,
+                      onKeyEvent: _handleFullscreenKey,
+                      child: Listener(
+                        onPointerSignal: PlatformDetector.isDesktopOS()
+                            ? (event) {
+                                if (event is PointerScrollEvent && event.scrollDelta.dy != 0) {
+                                  _player.adjustVolume(event.scrollDelta.dy < 0 ? 5.0 : -5.0);
+                                }
+                              }
+                            : null,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.translucent,
+                          onTap: _guide.toggleBottomInfoBar,
+                          onDoubleTap: _guide.toggleTransparentEpg,
+                          onLongPress: _guide.toggleTransparentEpg,
+                          child: const SizedBox.expand(),
+                        ),
+                      ),
                     ),
                   ),
-                ),
 
-              // Layer 3: Active Overlay Mode
-              if (mode == LiveTvOverlayMode.previewGuide)
-                Positioned.fill(
-                  child: PreviewGuideOverlay(
-                    groups: groups,
-                    selectedGroupId: _guide.selectedGroupId,
-                    channels: visibleChannels,
-                    programsForChannel: _guide.programsForChannel,
-                    isFavorite: _guide.isFavorite,
-                    playingChannel: _player.currentChannel,
-                    isTuning: _player.isTuning,
-                    gridStart: _guide.gridStart,
-                    gridEnd: _guide.gridEnd,
-                    isLoadingChannels: _guide.isLoadingChannels,
-                    isLoadingPrograms: _guide.isLoadingPrograms,
-                    loadError: _guide.loadError,
-                    sidebarExpanded: _sidebarExpanded,
-                    onSidebarExpandedChanged: (expanded) => setState(() => _sidebarExpanded = expanded),
-                    onSelectGroup: _guide.selectGroup,
-                    onSelectChannel: _handlePreviewSelectChannel,
-                    onFocusChannel: _handlePreviewFocusChannel,
-                    onToggleFavorite: (ch) {
-                      if (multiServer != null) unawaited(_guide.toggleFavorite(ch, multiServer));
-                    },
-                    onExpandPreviewToFullScreen: _guide.enterFullscreen,
-                    onShiftTimeHours: (hours) {
-                      if (multiServer != null) unawaited(_guide.shiftTimeWindow(hours, multiServer));
-                    },
-                    onJumpToNow: () {
-                      if (multiServer != null) unawaited(_guide.jumpToNow(multiServer));
-                    },
-                    onReloadGuide: () {
-                      if (multiServer != null) unawaited(_guide.loadAll(multiServer));
-                    },
-                    onExitLiveTv: () => unawaited(_exitLiveTv()),
+                // Layer 3: Active Overlay Mode
+                if (mode == LiveTvOverlayMode.previewGuide)
+                  Positioned.fill(
+                    child: PreviewGuideOverlay(
+                      groups: groups,
+                      selectedGroupId: _guide.selectedGroupId,
+                      channels: visibleChannels,
+                      programsForChannel: _guide.programsForChannel,
+                      isFavorite: _guide.isFavorite,
+                      playingChannel: _player.currentChannel,
+                      isTuning: _player.isTuning,
+                      gridStart: _guide.gridStart,
+                      gridEnd: _guide.gridEnd,
+                      isLoadingChannels: _guide.isLoadingChannels,
+                      isLoadingPrograms: _guide.isLoadingPrograms,
+                      loadError: _guide.loadError,
+                      sidebarExpanded: _sidebarExpanded,
+                      volumeController: _player.volumeController,
+                      onSidebarExpandedChanged: (expanded) => setState(() => _sidebarExpanded = expanded),
+                      onSelectGroup: _guide.selectGroup,
+                      onSelectChannel: _handlePreviewSelectChannel,
+                      onFocusChannel: _handlePreviewFocusChannel,
+                      onToggleFavorite: (ch) {
+                        if (multiServer != null) unawaited(_guide.toggleFavorite(ch, multiServer));
+                      },
+                      onExpandPreviewToFullScreen: _guide.enterFullscreen,
+                      onShiftTimeHours: (hours) {
+                        if (multiServer != null) unawaited(_guide.shiftTimeWindow(hours, multiServer));
+                      },
+                      onJumpToNow: () {
+                        if (multiServer != null) unawaited(_guide.jumpToNow(multiServer));
+                      },
+                      onReloadGuide: () {
+                        if (multiServer != null) unawaited(_guide.loadAll(multiServer));
+                      },
+                      onExitLiveTv: () => unawaited(_exitLiveTv()),
+                    ),
                   ),
-                ),
 
-              if (mode == LiveTvOverlayMode.transparentEpg)
-                Positioned.fill(
-                  child: TransparentEpgOverlay(
-                    channels: visibleChannels.isNotEmpty ? visibleChannels : _guide.allChannels,
-                    programsForChannel: _guide.programsForChannel,
-                    isFavorite: _guide.isFavorite,
-                    playingChannel: _player.currentChannel,
-                    gridStart: _guide.gridStart,
-                    gridEnd: _guide.gridEnd,
-                    isLoadingPrograms: _guide.isLoadingPrograms,
-                    opacity: _guide.overlayOpacity,
-                    enableBlur: _guide.enableFrostedBlur,
-                    onSelectChannel: _handleTuneAndFullscreen,
-                    onToggleFavorite: (ch) {
-                      if (multiServer != null) unawaited(_guide.toggleFavorite(ch, multiServer));
-                    },
-                    onOpenSideChannelList: _guide.openSideChannelList,
-                    onOpenPreviewGuide: _guide.enterPreviewGuide,
-                    onOpenQuickSettings: _guide.openQuickSettings,
-                    onExitLiveTv: () => unawaited(_exitLiveTv()),
-                    onShiftTimeHours: (hours) {
-                      if (multiServer != null) unawaited(_guide.shiftTimeWindow(hours, multiServer));
-                    },
-                    onJumpToNow: () {
-                      if (multiServer != null) unawaited(_guide.jumpToNow(multiServer));
-                    },
+                if (mode == LiveTvOverlayMode.transparentEpg)
+                  Positioned.fill(
+                    child: TransparentEpgOverlay(
+                      channels: visibleChannels.isNotEmpty ? visibleChannels : _guide.allChannels,
+                      programsForChannel: _guide.programsForChannel,
+                      isFavorite: _guide.isFavorite,
+                      playingChannel: _player.currentChannel,
+                      gridStart: _guide.gridStart,
+                      gridEnd: _guide.gridEnd,
+                      isLoadingPrograms: _guide.isLoadingPrograms,
+                      opacity: _guide.overlayOpacity,
+                      enableBlur: _guide.enableFrostedBlur,
+                      onSelectChannel: _handleTuneAndFullscreen,
+                      onToggleFavorite: (ch) {
+                        if (multiServer != null) unawaited(_guide.toggleFavorite(ch, multiServer));
+                      },
+                      onOpenSideChannelList: _guide.openSideChannelList,
+                      onOpenPreviewGuide: _guide.enterPreviewGuide,
+                      onOpenQuickSettings: _guide.openQuickSettings,
+                      onExitLiveTv: () => unawaited(_exitLiveTv()),
+                      onShiftTimeHours: (hours) {
+                        if (multiServer != null) unawaited(_guide.shiftTimeWindow(hours, multiServer));
+                      },
+                      onJumpToNow: () {
+                        if (multiServer != null) unawaited(_guide.jumpToNow(multiServer));
+                      },
+                    ),
                   ),
-                ),
 
-              if (mode == LiveTvOverlayMode.sideChannelList)
-                Positioned.fill(
-                  child: SideChannelDrawer(
-                    groups: groups,
-                    selectedGroupId: _guide.selectedGroupId,
-                    channels: visibleChannels,
-                    playingChannel: _player.currentChannel,
-                    currentProgramFor: _guide.currentProgramFor,
-                    isFavorite: _guide.isFavorite,
-                    opacity: _guide.overlayOpacity,
-                    enableBlur: _guide.enableFrostedBlur,
-                    onSelectGroup: _guide.selectGroup,
-                    onSelectChannel: _handleTuneAndFullscreen,
-                    onClose: _guide.enterFullscreen,
+                if (mode == LiveTvOverlayMode.sideChannelList)
+                  Positioned.fill(
+                    child: SideChannelDrawer(
+                      groups: groups,
+                      selectedGroupId: _guide.selectedGroupId,
+                      channels: visibleChannels,
+                      playingChannel: _player.currentChannel,
+                      currentProgramFor: _guide.currentProgramFor,
+                      isFavorite: _guide.isFavorite,
+                      opacity: _guide.overlayOpacity,
+                      enableBlur: _guide.enableFrostedBlur,
+                      onSelectGroup: _guide.selectGroup,
+                      onSelectChannel: _handleTuneAndFullscreen,
+                      onClose: _guide.enterFullscreen,
+                    ),
                   ),
-                ),
 
-              if (mode == LiveTvOverlayMode.bottomInfoBar)
-                Positioned.fill(
-                  child: BottomInfoBar(
-                    channel: _player.currentChannel,
-                    currentProgram: _player.currentChannel == null
-                        ? null
-                        : _guide.currentProgramFor(_player.currentChannel!),
-                    nextProgram: _player.currentChannel == null ? null : _guide.nextProgramFor(_player.currentChannel!),
-                    recentChannels: recentChannels,
-                    isFavorite: _player.currentChannel != null && _guide.isFavorite(_player.currentChannel!),
-                    isMuted: _player.isMuted,
-                    hasPreviousChannel: _player.previousChannel != null,
-                    opacity: _guide.overlayOpacity,
-                    enableBlur: _guide.enableFrostedBlur,
-                    onSelectRecent: _handleTuneAndFullscreen,
-                    onPreviousChannel: () {
-                      unawaited(_player.switchToPreviousChannel(multiServer: multiServer));
-                      _guide.enterFullscreen();
-                    },
-                    onToggleFavorite: () {
-                      final ch = _player.currentChannel;
-                      if (ch != null && multiServer != null) {
-                        unawaited(_guide.toggleFavorite(ch, multiServer));
-                      }
-                    },
-                    onOpenTransparentEpg: _guide.toggleTransparentEpg,
-                    onOpenPreviewGuide: _guide.enterPreviewGuide,
-                    onOpenSideChannelList: _guide.openSideChannelList,
-                    onToggleMute: () => unawaited(_player.toggleMute()),
-                    onOpenQuickSettings: _guide.openQuickSettings,
-                    onExitLiveTv: () => unawaited(_exitLiveTv()),
-                    onClose: _guide.enterFullscreen,
+                if (mode == LiveTvOverlayMode.bottomInfoBar)
+                  Positioned.fill(
+                    child: BottomInfoBar(
+                      channel: _player.currentChannel,
+                      currentProgram: _player.currentChannel == null
+                          ? null
+                          : _guide.currentProgramFor(_player.currentChannel!),
+                      nextProgram: _player.currentChannel == null
+                          ? null
+                          : _guide.nextProgramFor(_player.currentChannel!),
+                      recentChannels: recentChannels,
+                      isFavorite: _player.currentChannel != null && _guide.isFavorite(_player.currentChannel!),
+                      isMuted: _player.isMuted,
+                      hasPreviousChannel: _player.previousChannel != null,
+                      opacity: _guide.overlayOpacity,
+                      enableBlur: _guide.enableFrostedBlur,
+                      volumeController: _player.volumeController,
+                      onSelectRecent: _handleTuneAndFullscreen,
+                      onPreviousChannel: () {
+                        unawaited(_player.switchToPreviousChannel(multiServer: multiServer));
+                        _guide.enterFullscreen();
+                      },
+                      onToggleFavorite: () {
+                        final ch = _player.currentChannel;
+                        if (ch != null && multiServer != null) {
+                          unawaited(_guide.toggleFavorite(ch, multiServer));
+                        }
+                      },
+                      onOpenTransparentEpg: _guide.toggleTransparentEpg,
+                      onOpenPreviewGuide: _guide.enterPreviewGuide,
+                      onOpenSideChannelList: _guide.openSideChannelList,
+                      onToggleMute: () => unawaited(_player.toggleMute()),
+                      onOpenQuickSettings: _guide.openQuickSettings,
+                      onExitLiveTv: () => unawaited(_exitLiveTv()),
+                      onClose: _guide.enterFullscreen,
+                    ),
                   ),
-                ),
 
-              if (mode == LiveTvOverlayMode.quickSettings)
-                Positioned.fill(
-                  child: QuickSettingsDrawer(
-                    opacity: _guide.overlayOpacity,
-                    enableBlur: _guide.rawBlurPreference,
-                    autoPreviewOnFocus: _guide.autoPreviewOnFocus,
-                    tracks: _player.tracks,
-                    trackSelection: _player.trackSelection,
-                    onOpacityChanged: (v) => unawaited(_guide.setOverlayOpacity(v)),
-                    onBlurChanged: (v) => unawaited(_guide.setEnableFrostedBlur(v)),
-                    onAutoPreviewChanged: (v) => unawaited(_guide.setAutoPreviewOnFocus(v)),
-                    onSelectAudioTrack: (track) => unawaited(_player.selectAudioTrack(track)),
-                    onSelectSubtitleTrack: (track) => unawaited(_player.selectSubtitleTrack(track)),
-                    onOpenPreviewGuide: _guide.enterPreviewGuide,
-                    onReloadGuide: () {
-                      if (multiServer != null) unawaited(_guide.loadAll(multiServer));
-                    },
-                    onExitLiveTv: () => unawaited(_exitLiveTv()),
-                    onClose: _guide.enterFullscreen,
+                if (mode == LiveTvOverlayMode.quickSettings)
+                  Positioned.fill(
+                    child: QuickSettingsDrawer(
+                      opacity: _guide.overlayOpacity,
+                      enableBlur: _guide.rawBlurPreference,
+                      autoPreviewOnFocus: _guide.autoPreviewOnFocus,
+                      tracks: _player.tracks,
+                      trackSelection: _player.trackSelection,
+                      onOpacityChanged: (v) => unawaited(_guide.setOverlayOpacity(v)),
+                      onBlurChanged: (v) => unawaited(_guide.setEnableFrostedBlur(v)),
+                      onAutoPreviewChanged: (v) => unawaited(_guide.setAutoPreviewOnFocus(v)),
+                      onSelectAudioTrack: (track) => unawaited(_player.selectAudioTrack(track)),
+                      onSelectSubtitleTrack: (track) => unawaited(_player.selectSubtitleTrack(track)),
+                      onOpenPreviewGuide: _guide.enterPreviewGuide,
+                      onReloadGuide: () {
+                        if (multiServer != null) unawaited(_guide.loadAll(multiServer));
+                      },
+                      onExitLiveTv: () => unawaited(_exitLiveTv()),
+                      onClose: _guide.enterFullscreen,
+                    ),
                   ),
-                ),
 
-              // Layer 4: Instant Zap / Tuning OSD Banner in Full-Screen Mode
-              if (mode == LiveTvOverlayMode.fullscreen &&
-                  displayChannel != null &&
-                  (_player.isZapBannerVisible || _player.isTuning))
-                IgnorePointer(
-                  child: ZapBannerOverlay(
-                    channel: displayChannel,
-                    currentProgram: _guide.currentProgramFor(displayChannel),
-                    isTuning: _player.isTuning || _player.pendingZapChannel != null,
+                // Layer 4: Instant Zap / Tuning OSD Banner in Full-Screen Mode
+                if (mode == LiveTvOverlayMode.fullscreen &&
+                    displayChannel != null &&
+                    (_player.isZapBannerVisible || _player.isTuning))
+                  IgnorePointer(
+                    child: ZapBannerOverlay(
+                      channel: displayChannel,
+                      currentProgram: _guide.currentProgramFor(displayChannel),
+                      isTuning: _player.isTuning || _player.pendingZapChannel != null,
+                    ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
