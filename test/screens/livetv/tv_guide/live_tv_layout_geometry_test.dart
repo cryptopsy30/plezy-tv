@@ -1,0 +1,291 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:plezy/i18n/strings.g.dart';
+import 'package:plezy/media/live_tv_support.dart';
+import 'package:plezy/media/media_source_info.dart';
+import 'package:plezy/models/livetv_capture_buffer.dart';
+import 'package:plezy/models/livetv_channel.dart';
+import 'package:plezy/models/livetv_program.dart';
+import 'package:plezy/mpv/player/platform/player_android.dart';
+import 'package:plezy/screens/livetv/tv_guide/controllers/live_tv_guide_controller.dart';
+import 'package:plezy/screens/livetv/tv_guide/controllers/live_tv_player_controller.dart';
+import 'package:plezy/screens/livetv/tv_guide/live_tv_guide_shell.dart';
+import 'package:plezy/screens/livetv/tv_guide/overlays/bottom_info_bar.dart';
+import 'package:plezy/screens/livetv/tv_guide/overlays/group_manager_overlay.dart';
+import 'package:plezy/screens/livetv/tv_guide/overlays/live_tv_search_overlay.dart';
+import 'package:plezy/screens/livetv/tv_guide/overlays/preview_guide_overlay.dart';
+import 'package:plezy/screens/livetv/tv_guide/overlays/quick_settings_drawer.dart';
+import 'package:plezy/screens/livetv/tv_guide/overlays/remote_settings_overlay.dart';
+import 'package:plezy/screens/livetv/tv_guide/overlays/side_channel_drawer.dart';
+import 'package:plezy/screens/livetv/tv_guide/overlays/transparent_epg_overlay.dart';
+import 'package:plezy/screens/livetv/tv_guide/widgets/live_tv_pip_host.dart';
+import 'package:plezy/services/livetv/live_tv_pip_controller.dart';
+import 'package:plezy/services/settings_service.dart';
+
+import '../../../test_helpers/mock_player_channels.dart';
+import '../../../test_helpers/prefs.dart';
+
+class _StubLiveSession implements LiveTvPlaybackSession {
+  @override
+  LiveTvBackgroundPolicy get backgroundPolicy => LiveTvBackgroundPolicy.retainSession;
+  @override
+  bool get canTimeShift => false;
+  @override
+  CaptureBuffer? get captureBuffer => null;
+  @override
+  LiveProgramInfo get program => LiveProgramInfo.none;
+  @override
+  List<MediaSubtitleTrack> get subtitleTracks => const [];
+  @override
+  Future<void> discard() async {}
+  @override
+  Future<LiveTvPlaybackSession?> recover({required bool directStream, required bool directStreamAudio}) async => this;
+  @override
+  Future<LiveTimelineUpdate?> reportTimeline({
+    required String state,
+    required int positionMs,
+    required int durationMs,
+  }) async => null;
+  @override
+  Future<String?> streamUrlAt({int? offsetSeconds, MediaSubtitleTrack? subtitleTrack}) async =>
+      'http://plex.local/live.m3u8';
+}
+
+typedef _ViewportCase = ({String name, Size logicalSize, double dpr});
+
+const List<_ViewportCase> _viewportMatrix = [
+  (name: 'Firestick / Android TV 1080p @ 1.0x', logicalSize: Size(1920, 1080), dpr: 1.0),
+  (name: 'Windows Desktop 1280x720 @ 1.5x HiDPI', logicalSize: Size(1280, 720), dpr: 1.5),
+  (name: 'Small Windows window 640x480 @ 1.25x', logicalSize: Size(640, 480), dpr: 1.25),
+  (name: 'Android Mobile Portrait 390x844 @ 2.0x', logicalSize: Size(390, 844), dpr: 2.0),
+];
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUp(() async {
+    resetSharedPreferencesForTest();
+    SettingsService.resetForTesting();
+    await SettingsService.getInstance();
+    await initializeDateFormatting();
+    await LocaleSettings.setLocale(AppLocale.en);
+  });
+
+  for (final vp in _viewportMatrix) {
+    testWidgets('verifies setVideoRect alignment, wrapped bottom bar buttons, and all overlays on ${vp.name}', (
+      tester,
+    ) async {
+      final physicalSize = Size(vp.logicalSize.width * vp.dpr, vp.logicalSize.height * vp.dpr);
+      tester.view.physicalSize = physicalSize;
+      tester.view.devicePixelRatio = vp.dpr;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final nowEpoch = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      final ch1 = LiveTvChannel(key: '1', number: '2.1', callSign: 'NBC', title: 'NBC', hd: true);
+      final ch2 = LiveTvChannel(key: '2', number: '4.1', callSign: 'CBS', title: 'CBS');
+      final prog1 = LiveTvProgram(
+        title: 'Evening News',
+        summary: 'Live breaking coverage.',
+        beginsAt: nowEpoch - 600,
+        endsAt: nowEpoch + 1200,
+        channelIdentifier: '1',
+      );
+
+      final guide = LiveTvGuideController()..seedForTest(channels: [ch1, ch2], programs: [prog1]);
+      addTearDown(guide.dispose);
+
+      final sentRects = <Map<Object?, Object?>>[];
+
+      await withMockPlayerChannels(
+        methodChannelName: 'com.plezy/exo_player',
+        eventChannelName: 'com.plezy/exo_player/events',
+        methodHandler: (MethodCall call) async {
+          if (call.method == 'setVideoRect' && call.arguments is Map) {
+            sentRects.add(Map<Object?, Object?>.from(call.arguments as Map));
+          }
+          return call.method == 'initialize' ? true : null;
+        },
+        testBody: () async {
+          final playerCtrl = LiveTvPlayerController(
+            playerFactory: ({required useExoPlayer, required hardwareDecoding}) => PlayerAndroid(),
+            sessionStarterOverride: (_) async => _StubLiveSession(),
+            manageCoordinator: false,
+          );
+
+          try {
+            await tester.runAsync(() => playerCtrl.tuneChannel(ch1));
+            await tester.pumpWidget(
+              TranslationProvider(
+                child: MaterialApp(
+                  home: LiveTvGuideShell(guideController: guide, playerController: playerCtrl, autoLoad: false),
+                ),
+              ),
+            );
+            await tester.pump();
+            await tester.pump();
+
+            // 1. Preview Guide: native setVideoRect must exactly match PreviewVideoLayout physical pixels.
+            expect(find.byType(PreviewGuideOverlay), findsOneWidget);
+            expect(sentRects, isNotEmpty);
+            final previewCall = sentRects.last;
+            final expectedLogical = PreviewVideoLayout.computePreviewRect(
+              screenSize: vp.logicalSize,
+              safePadding: EdgeInsets.zero,
+              sidebarExpanded: false,
+            );
+            expect(previewCall['left'], (expectedLogical.left * vp.dpr).floor());
+            expect(previewCall['top'], (expectedLogical.top * vp.dpr).floor());
+            expect(previewCall['right'], (expectedLogical.right * vp.dpr).ceil());
+            expect(previewCall['bottom'], (expectedLogical.bottom * vp.dpr).ceil());
+            expect(previewCall['devicePixelRatio'], vp.dpr);
+
+            // 2. Full-Screen: native setVideoRect must expand to full physical window.
+            guide.enterFullscreen();
+            await tester.pump();
+            await tester.pump();
+            final fullCall = sentRects.last;
+            expect(fullCall['left'], 0);
+            expect(fullCall['top'], 0);
+            expect(fullCall['right'], physicalSize.width.ceil());
+            expect(fullCall['bottom'], physicalSize.height.ceil());
+
+            // 3. Bottom Info Bar: every critical action button must remain on-screen (never clipped off right edge).
+            guide.toggleBottomInfoBar();
+            await tester.pump();
+            expect(find.byType(BottomInfoBar), findsOneWidget);
+            for (final label in [
+              t.liveTvGuide.overlayGuide,
+              t.liveTvGuide.channelList,
+              t.liveTvGuide.previewGuide,
+              t.liveTvGuide.quickSettings,
+              t.liveTvGuide.exitLiveTv,
+            ]) {
+              final finder = find.text(label);
+              expect(finder, findsOneWidget, reason: 'Missing "$label" on ${vp.name}');
+              final rect = tester.getRect(finder);
+              expect(rect.left, greaterThanOrEqualTo(0), reason: '"$label" clipped left on ${vp.name}');
+              expect(
+                rect.right,
+                lessThanOrEqualTo(vp.logicalSize.width + 1.0),
+                reason: '"$label" clipped right on ${vp.name}',
+              );
+              expect(
+                rect.bottom,
+                lessThanOrEqualTo(vp.logicalSize.height + 1.0),
+                reason: '"$label" clipped bottom on ${vp.name}',
+              );
+            }
+
+            // 4. Every remaining Phase 2 overlay renders cleanly with zero overflow errors.
+            guide.toggleTransparentEpg();
+            await tester.pump();
+            expect(find.byType(TransparentEpgOverlay), findsOneWidget);
+
+            guide.openSideChannelList();
+            await tester.pump();
+            expect(find.byType(SideChannelDrawer), findsOneWidget);
+
+            guide.openQuickSettings();
+            await tester.pump();
+            expect(find.byType(QuickSettingsDrawer), findsOneWidget);
+
+            guide.openSearch();
+            await tester.pump();
+            expect(find.byType(LiveTvSearchOverlay), findsOneWidget);
+
+            guide.openGroupManager();
+            await tester.pump();
+            expect(find.byType(GroupManagerOverlay), findsOneWidget);
+
+            guide.openRemoteSettings();
+            await tester.pump();
+            expect(find.byType(RemoteSettingsOverlay), findsOneWidget);
+
+            await tester.pumpWidget(const SizedBox.shrink());
+            await tester.pump();
+          } finally {
+            await tester.runAsync(() => playerCtrl.shutdown());
+            playerCtrl.dispose();
+          }
+        },
+      );
+    });
+  }
+
+  testWidgets('LiveTvPipHost positions corner setVideoRect at HiDPI and tears down cleanly on close', (tester) async {
+    const logicalSize = Size(1280, 720);
+    const dpr = 1.5;
+    tester.view.physicalSize = Size(logicalSize.width * dpr, logicalSize.height * dpr);
+    tester.view.devicePixelRatio = dpr;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final ch1 = LiveTvChannel(key: '1', number: '2.1', callSign: 'NBC', title: 'NBC');
+    final guide = LiveTvGuideController()..seedForTest(channels: [ch1]);
+    final sentRects = <Map<Object?, Object?>>[];
+    final navKey = GlobalKey<NavigatorState>();
+
+    await withMockPlayerChannels(
+      methodChannelName: 'com.plezy/exo_player',
+      eventChannelName: 'com.plezy/exo_player/events',
+      methodHandler: (MethodCall call) async {
+        if (call.method == 'setVideoRect' && call.arguments is Map) {
+          sentRects.add(Map<Object?, Object?>.from(call.arguments as Map));
+        }
+        return call.method == 'initialize' ? true : null;
+      },
+      testBody: () async {
+        final playerCtrl = LiveTvPlayerController(
+          playerFactory: ({required useExoPlayer, required hardwareDecoding}) => PlayerAndroid(),
+          sessionStarterOverride: (_) async => _StubLiveSession(),
+          manageCoordinator: false,
+        );
+
+        try {
+          await tester.runAsync(() => playerCtrl.tuneChannel(ch1));
+          LiveTvPipController.instance.enterPip(playerController: playerCtrl, guideController: guide);
+
+          await tester.pumpWidget(
+            TranslationProvider(
+              child: MaterialApp(
+                home: LiveTvPipHost(
+                  navigatorKey: navKey,
+                  child: const Scaffold(body: Center(child: Text('Plezy Home'))),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          await tester.pump();
+
+          expect(find.text('Plezy Home'), findsOneWidget);
+          expect(find.byTooltip(t.liveTvGuide.returnToLiveTv), findsOneWidget);
+          expect(find.byTooltip(t.liveTvGuide.closePip), findsOneWidget);
+
+          // Native PiP rect must sit cleanly in the bottom-right corner at 1.5x HiDPI.
+          expect(sentRects, isNotEmpty);
+          final pipCall = sentRects.last;
+          final left = pipCall['left'] as int;
+          final top = pipCall['top'] as int;
+          final right = pipCall['right'] as int;
+          final bottom = pipCall['bottom'] as int;
+          expect(right - left, greaterThan(300));
+          expect(bottom - top, greaterThan(150));
+          expect(left, greaterThan(0));
+          expect(top, greaterThan(0));
+          expect(right, lessThanOrEqualTo((logicalSize.width * dpr).ceil()));
+          expect(bottom, lessThanOrEqualTo((logicalSize.height * dpr).ceil()));
+
+          // Unmount before shutting down mock channels
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump();
+        } finally {
+          await tester.runAsync(() => LiveTvPipController.instance.closePip());
+        }
+      },
+    );
+  });
+}

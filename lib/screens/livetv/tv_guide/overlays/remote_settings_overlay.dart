@@ -139,60 +139,82 @@ class _RemoteSettingsOverlayState extends State<RemoteSettingsOverlay> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Row(
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 8,
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        AppIcon(Symbols.settings_remote_rounded, size: 22, color: widget.accentColor),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            t.liveTvGuide.remoteAndKeys,
-                            style: const TextStyle(
-                              color: LiveTvGuidePalette.textPrimary,
-                              fontSize: 18,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
-                        ClickableCursor(
-                          child: TextButton.icon(
-                            onPressed: () => unawaited(widget.mapper.resetToDefaults()),
-                            icon: const AppIcon(Symbols.restart_alt_rounded, size: 16),
-                            label: Text(t.liveTvGuide.resetDefaults),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        ClickableCursor(
-                          child: GestureDetector(
-                            onTap: widget.onClose,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                              decoration: const BoxDecoration(
-                                color: LiveTvGuidePalette.surfaceElevated,
-                                borderRadius: BorderRadius.all(Radius.circular(8)),
-                                border: Border.fromBorderSide(BorderSide(color: LiveTvGuidePalette.borderSubtle)),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            AppIcon(Symbols.settings_remote_rounded, size: 22, color: widget.accentColor),
+                            const SizedBox(width: 10),
+                            Flexible(
+                              child: Text(
+                                t.liveTvGuide.remoteAndKeys,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: LiveTvGuidePalette.textPrimary,
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w800,
+                                ),
                               ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const AppIcon(Symbols.close_rounded, size: 16, color: LiveTvGuidePalette.textPrimary),
-                                  const SizedBox(width: 5),
-                                  Text(
-                                    t.common.close,
-                                    style: const TextStyle(
-                                      color: LiveTvGuidePalette.textPrimary,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                    ),
+                            ),
+                          ],
+                        ),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            ClickableCursor(
+                              child: TextButton.icon(
+                                onPressed: () => unawaited(widget.mapper.resetToDefaults()),
+                                icon: const AppIcon(Symbols.restart_alt_rounded, size: 16),
+                                label: Text(t.liveTvGuide.resetDefaults),
+                              ),
+                            ),
+                            ClickableCursor(
+                              child: GestureDetector(
+                                onTap: widget.onClose,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                  decoration: const BoxDecoration(
+                                    color: LiveTvGuidePalette.surfaceElevated,
+                                    borderRadius: BorderRadius.all(Radius.circular(8)),
+                                    border: Border.fromBorderSide(BorderSide(color: LiveTvGuidePalette.borderSubtle)),
                                   ),
-                                ],
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const AppIcon(
+                                        Symbols.close_rounded,
+                                        size: 16,
+                                        color: LiveTvGuidePalette.textPrimary,
+                                      ),
+                                      const SizedBox(width: 5),
+                                      Text(
+                                        t.common.close,
+                                        style: const TextStyle(
+                                          color: LiveTvGuidePalette.textPrimary,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               ),
                             ),
-                          ),
+                          ],
                         ),
                       ],
                     ),
                     const SizedBox(height: 12),
-                    Row(
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
                       children: [
                         _ContextTab(
                           label: t.liveTvGuide.fullScreenControls,
@@ -204,7 +226,6 @@ class _RemoteSettingsOverlayState extends State<RemoteSettingsOverlay> {
                             _capturingAction = null;
                           }),
                         ),
-                        const SizedBox(width: 8),
                         _ContextTab(
                           label: t.liveTvGuide.guideControls,
                           selected: _selectedContext == LiveTvKeyContext.guide,

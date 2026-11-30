@@ -23,6 +23,69 @@ env:
   FLUTTER_VERSION: "3.47.1"
 
 jobs:
+  verify-flutter:
+    name: Verify Live TV Geometry, Tests & Quality Gates
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: "stable"
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+          pub-cache: false
+
+      - name: Cache Pub dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.pub-cache
+          key: plezy-tv-verify-pub-${{ hashFiles('pubspec.yaml', 'pubspec.lock') }}
+
+      - name: Install dependencies
+        run: flutter pub get --enforce-lockfile --no-example
+
+      - name: Check Live TV Dart formatting
+        run: |
+          dart format --output=none --set-exit-if-changed \
+            lib/models/livetv_program.dart \
+            lib/models/livetv_guide \
+            lib/services/livetv \
+            lib/screens/livetv/tv_guide \
+            test/screens/livetv/tv_guide \
+            test/mpv/player_android_video_rect_test.dart
+
+      - name: Run Dart analyzer on Live TV & video rect modules
+        run: |
+          dart analyze \
+            lib/models/livetv_program.dart \
+            lib/models/livetv_guide \
+            lib/services/livetv \
+            lib/screens/livetv/tv_guide \
+            lib/navigation/profile_session_screen.dart \
+            test/screens/livetv/tv_guide \
+            test/mpv/player_android_video_rect_test.dart
+
+      - name: Run Live TV widget, multi-viewport geometry & video rect tests
+        run: |
+          flutter test --no-pub \
+            test/screens/livetv/tv_guide \
+            test/mpv/player_android_video_rect_test.dart
+
+      - name: Run Plezy quality & security guards
+        run: |
+          python3 scripts/checks/clean_translations.py --check --strict
+          python3 scripts/checks/check_hardcoded_strings.py
+          python3 scripts/checks/check_user_facing_errors.py
+          dart run scripts/checks/check_icon_consistency.dart
+          bash scripts/ci_guard_checks.sh
+
   build-windows:
     name: Build Plezy TV (Windows x64)
     if: ${{ github.event_name == 'push' || inputs.build_windows }}
@@ -77,6 +140,19 @@ jobs:
           if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
           Compress-Archive -Path "$releaseDir/*" -DestinationPath $zipPath
 
+      - name: Run Windows native mpv & SetRect contract tests
+        shell: pwsh
+        run: |
+          flutter build windows --debug --config-only --no-pub
+          cmake -S windows -B build/windows/x64 `
+            -DPLEZY_BUILD_MPV_PROPERTY_CONTRACT_TESTS=ON `
+            -DPLEZY_BUILD_DISPLAY_RECOVERY_TESTS=ON
+          cmake --build build/windows/x64 --config Debug --parallel 2 --target `
+            mpv_property_result_contract_test `
+            mpv_player_property_contract_test `
+            display_mode_manager_test
+          ctest --test-dir build/windows/x64/runner -C Debug --output-on-failure --no-tests=error
+
       - name: Upload Windows x64 artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
@@ -127,6 +203,13 @@ jobs:
       - name: Install dependencies
         run: flutter pub get --enforce-lockfile --no-example
 
+      - name: Configure Android local properties
+        run: printf 'flutter.sdk=%s\nsdk.dir=%s\n' "$FLUTTER_ROOT" "$ANDROID_HOME" > android/local.properties
+
+      - name: Run Android JVM unit tests (PlayerSurfaceHost & manifest contracts)
+        working-directory: android
+        run: ./gradlew :app:testDebugUnitTest -x :app:compileFlutterBuildDebug --continue
+
       - name: Configure Android signing (if configured)
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -160,8 +243,8 @@ jobs:
 
   publish-dev-release:
     name: Publish Rolling dev-latest Pre-Release
-    needs: [build-windows, build-android]
-    if: ${{ always() && (needs.build-windows.result == 'success' || needs.build-android.result == 'success') && needs.build-windows.result != 'failure' && needs.build-android.result != 'failure' && needs.build-windows.result != 'cancelled' && needs.build-android.result != 'cancelled' }}
+    needs: [verify-flutter, build-windows, build-android]
+    if: ${{ always() && needs.verify-flutter.result == 'success' && (needs.build-windows.result == 'success' || needs.build-android.result == 'success') && needs.build-windows.result != 'failure' && needs.build-android.result != 'failure' && needs.build-windows.result != 'cancelled' && needs.build-android.result != 'cancelled' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

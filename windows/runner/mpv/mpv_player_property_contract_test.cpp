@@ -1127,6 +1127,58 @@ void TestDisabledVideoHostRoutesRealPressesToParentView() {
   ::DestroyWindow(view);
 }
 
+void TestSetRectMovesHostHwndAndSetVisibleIsIdempotent() {
+  HWND view = ::CreateWindowExW(
+      0, L"STATIC", L"", WS_POPUP, 0, 0, 800, 600, nullptr, nullptr, ::GetModuleHandleW(nullptr), nullptr);
+  Check(view != nullptr, "test view window must be created");
+
+  HWND host = ::CreateWindowExW(
+      WS_EX_NOPARENTNOTIFY, L"STATIC", L"", kVideoHostWindowStyle, 0, 0, 100, 100, view, nullptr,
+      ::GetModuleHandleW(nullptr), nullptr);
+  Check(host != nullptr, "test video host window must be created");
+
+  MpvPlayer player(/*audio_only=*/false);
+  MpvPlayerPropertyContractTestPeer::ConfigureInnerSubclass(player, host, view);
+
+  auto query_host_rect_in_view = [&]() -> RECT {
+    RECT r{};
+    Check(::GetWindowRect(host, &r) != FALSE, "GetWindowRect on host must succeed");
+    ::MapWindowPoints(nullptr, view, reinterpret_cast<LPPOINT>(&r), 2);
+    return r;
+  };
+
+  // SetRect while hidden must move host away from the (0, 0, 100, 100) creation placeholder.
+  player.SetVisible(false);
+  Check(::IsWindowVisible(host) == FALSE, "host must remain hidden after SetVisible(false)");
+  player.SetRect(RECT{24, 24, 568, 330}, 1.5);
+  const RECT preview = query_host_rect_in_view();
+  Check(
+      preview.left == 24 && preview.top == 24 && preview.right == 568 && preview.bottom == 330,
+      "SetRect must resize and position hidden host HWND to the exact preview rect");
+
+  // Show the parent view so IsWindowVisible reflects host visibility accurately.
+  ::ShowWindow(view, SW_SHOWNA);
+  player.SetVisible(true);
+  Check(::IsWindowVisible(host) != FALSE, "SetVisible(true) must make host visible");
+  // Redundant SetVisible(true) is a no-op that preserves visibility.
+  player.SetVisible(true);
+  Check(::IsWindowVisible(host) != FALSE, "repeated SetVisible(true) must keep host visible");
+
+  // Expanding to full-screen must update the HWND cleanly.
+  player.SetRect(RECT{0, 0, 800, 600}, 1.5);
+  const RECT full = query_host_rect_in_view();
+  Check(
+      full.left == 0 && full.top == 0 && full.right == 800 && full.bottom == 600,
+      "SetRect must expand host HWND to full-screen rect");
+
+  player.SetVisible(false);
+  Check(::IsWindowVisible(host) == FALSE, "SetVisible(false) must hide host again");
+
+  MpvPlayerPropertyContractTestPeer::ReleaseTestWindows(player);
+  ::DestroyWindow(host);
+  ::DestroyWindow(view);
+}
+
 }  // namespace
 }  // namespace mpv
 
@@ -1142,6 +1194,7 @@ int main() {
   mpv::TestTimedOutSubclassInstallCannotOutliveItsState();
   mpv::TestDisabledVideoHostKeepsInputOnTheFlutterView();
   mpv::TestDisabledVideoHostRoutesRealPressesToParentView();
+  mpv::TestSetRectMovesHostHwndAndSetVisibleIsIdempotent();
   std::cout << "mpv_player_property_contract_test: PASS\n";
   return 0;
 }
