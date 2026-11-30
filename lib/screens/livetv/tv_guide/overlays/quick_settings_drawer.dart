@@ -9,19 +9,44 @@ import '../../../../i18n/strings.g.dart';
 import '../../../../models/livetv_guide/live_tv_guide_models.dart';
 import '../../../../mpv/mpv.dart';
 import '../../../../widgets/app_icon.dart';
+import '../../../../widgets/clickable_cursor.dart';
 
 /// Right-edge translucent quick settings drawer opened with Menu or from the Bottom Info Bar.
 class QuickSettingsDrawer extends StatefulWidget {
   final double opacity;
   final bool enableBlur;
   final bool autoPreviewOnFocus;
+  final LiveTvDefaultView defaultView;
+  final LiveTvRowDensity rowDensity;
+  final LiveTvAccentPreset accentPreset;
+  final LiveTvAspectMode aspectMode;
+  final bool showChannelNumbers;
+  final bool showChannelLogos;
+  final bool? use24HourClock;
+  final bool showClockOverlay;
+  final bool showStatsOverlay;
+  final bool isSleepTimerActive;
   final Tracks tracks;
   final TrackSelection trackSelection;
   final ValueChanged<double> onOpacityChanged;
   final ValueChanged<bool> onBlurChanged;
   final ValueChanged<bool> onAutoPreviewChanged;
+  final ValueChanged<LiveTvDefaultView> onDefaultViewChanged;
+  final ValueChanged<LiveTvRowDensity> onRowDensityChanged;
+  final ValueChanged<LiveTvAccentPreset> onAccentPresetChanged;
+  final VoidCallback onCycleAspectMode;
+  final ValueChanged<bool> onShowChannelNumbersChanged;
+  final ValueChanged<bool> onShowChannelLogosChanged;
+  final ValueChanged<bool?> onUse24HourClockChanged;
+  final ValueChanged<bool> onShowClockOverlayChanged;
+  final ValueChanged<bool> onShowStatsOverlayChanged;
   final ValueChanged<AudioTrack> onSelectAudioTrack;
   final ValueChanged<SubtitleTrack> onSelectSubtitleTrack;
+  final VoidCallback onEnterPip;
+  final VoidCallback onOpenSleepTimer;
+  final VoidCallback onOpenSearch;
+  final VoidCallback onOpenGroupManager;
+  final VoidCallback onOpenRemoteSettings;
   final VoidCallback onOpenPreviewGuide;
   final VoidCallback onReloadGuide;
   final VoidCallback onExitLiveTv;
@@ -32,13 +57,37 @@ class QuickSettingsDrawer extends StatefulWidget {
     required this.opacity,
     required this.enableBlur,
     required this.autoPreviewOnFocus,
+    required this.defaultView,
+    required this.rowDensity,
+    required this.accentPreset,
+    required this.aspectMode,
+    required this.showChannelNumbers,
+    required this.showChannelLogos,
+    required this.use24HourClock,
+    required this.showClockOverlay,
+    required this.showStatsOverlay,
+    required this.isSleepTimerActive,
     required this.tracks,
     required this.trackSelection,
     required this.onOpacityChanged,
     required this.onBlurChanged,
     required this.onAutoPreviewChanged,
+    required this.onDefaultViewChanged,
+    required this.onRowDensityChanged,
+    required this.onAccentPresetChanged,
+    required this.onCycleAspectMode,
+    required this.onShowChannelNumbersChanged,
+    required this.onShowChannelLogosChanged,
+    required this.onUse24HourClockChanged,
+    required this.onShowClockOverlayChanged,
+    required this.onShowStatsOverlayChanged,
     required this.onSelectAudioTrack,
     required this.onSelectSubtitleTrack,
+    required this.onEnterPip,
+    required this.onOpenSleepTimer,
+    required this.onOpenSearch,
+    required this.onOpenGroupManager,
+    required this.onOpenRemoteSettings,
     required this.onOpenPreviewGuide,
     required this.onReloadGuide,
     required this.onExitLiveTv,
@@ -67,6 +116,68 @@ class _QuickSettingsDrawerState extends State<QuickSettingsDrawer> {
     super.dispose();
   }
 
+  String _defaultViewLabel(LiveTvDefaultView view) => switch (view) {
+    LiveTvDefaultView.previewGuide => t.liveTvGuide.previewGuide,
+    LiveTvDefaultView.transparentEpg => t.liveTvGuide.overlayGuide,
+    LiveTvDefaultView.sideChannelList => t.liveTvGuide.channelList,
+    LiveTvDefaultView.fullscreen => t.liveTvGuide.directFullScreen,
+  };
+
+  String _densityLabel(LiveTvRowDensity density) => switch (density) {
+    LiveTvRowDensity.compact => t.liveTvGuide.densityCompact,
+    LiveTvRowDensity.normal => t.liveTvGuide.densityNormal,
+    LiveTvRowDensity.large => t.liveTvGuide.densityLarge,
+  };
+
+  String _accentLabel(LiveTvAccentPreset preset) => switch (preset) {
+    LiveTvAccentPreset.monochrome => t.liveTvGuide.accentMonochrome,
+    LiveTvAccentPreset.crimson => t.liveTvGuide.accentCrimson,
+    LiveTvAccentPreset.amber => t.liveTvGuide.accentAmber,
+    LiveTvAccentPreset.emerald => t.liveTvGuide.accentEmerald,
+    LiveTvAccentPreset.cobalt => t.liveTvGuide.accentCobalt,
+  };
+
+  String _aspectLabel(LiveTvAspectMode mode) => switch (mode) {
+    LiveTvAspectMode.fit => t.liveTvGuide.aspectFit,
+    LiveTvAspectMode.fill => t.liveTvGuide.aspectFill,
+    LiveTvAspectMode.stretch => t.liveTvGuide.aspectStretch,
+    LiveTvAspectMode.ratio16x9 => '16:9',
+    LiveTvAspectMode.ratio4x3 => '4:3',
+  };
+
+  String _clockFormatLabel(bool? use24h) => switch (use24h) {
+    null => t.liveTvGuide.clockAuto,
+    false => t.liveTvGuide.clock12h,
+    true => t.liveTvGuide.clock24h,
+  };
+
+  void _cycleDefaultView(int delta) {
+    const values = LiveTvDefaultView.values;
+    final next = values[(widget.defaultView.index + delta) % values.length];
+    widget.onDefaultViewChanged(next);
+  }
+
+  void _cycleDensity(int delta) {
+    const values = LiveTvRowDensity.values;
+    final next = values[(widget.rowDensity.index + delta) % values.length];
+    widget.onRowDensityChanged(next);
+  }
+
+  void _cycleAccent(int delta) {
+    const values = LiveTvAccentPreset.values;
+    final next = values[(widget.accentPreset.index + delta) % values.length];
+    widget.onAccentPresetChanged(next);
+  }
+
+  void _cycleClockFormat() {
+    final next = switch (widget.use24HourClock) {
+      null => false,
+      false => true,
+      true => null,
+    };
+    widget.onUse24HourClockChanged(next);
+  }
+
   List<_SettingsEntry> _buildEntries() {
     final audioTracks = widget.tracks.audio;
     final subtitleTracks = widget.tracks.subtitle;
@@ -75,28 +186,29 @@ class _QuickSettingsDrawerState extends State<QuickSettingsDrawer> {
 
     return [
       _SettingsEntry(
-        icon: Symbols.opacity_rounded,
-        title: t.liveTvGuide.guideOpacity,
-        trailingText: '${(widget.opacity * 100).round()}%',
-        onActivate: () {
-          final next = widget.opacity >= 0.92 ? 0.55 : (widget.opacity + 0.1).clamp(0.45, 0.95);
-          widget.onOpacityChanged(next);
-        },
-        onStep: (delta) => widget.onOpacityChanged((widget.opacity + delta * 0.05).clamp(0.45, 0.95)),
+        icon: Symbols.picture_in_picture_alt_rounded,
+        title: t.liveTvGuide.pictureInPicture,
+        subtitle: t.liveTvGuide.pictureInPictureSubtitle,
+        onActivate: widget.onEnterPip,
       ),
       _SettingsEntry(
-        icon: Symbols.visibility_rounded,
-        title: t.liveTvGuide.autoPreviewOnFocus,
-        subtitle: t.liveTvGuide.autoPreviewSubtitle,
-        toggleValue: widget.autoPreviewOnFocus,
-        onActivate: () => widget.onAutoPreviewChanged(!widget.autoPreviewOnFocus),
+        icon: Symbols.home_rounded,
+        title: t.liveTvGuide.defaultOpeningView,
+        trailingText: _defaultViewLabel(widget.defaultView),
+        onActivate: () => _cycleDefaultView(1),
+        onStep: _cycleDefaultView,
       ),
       _SettingsEntry(
-        icon: Symbols.blur_on_rounded,
-        title: t.liveTvGuide.frostedBlur,
-        subtitle: t.liveTvGuide.frostedBlurSubtitle,
-        toggleValue: widget.enableBlur,
-        onActivate: () => widget.onBlurChanged(!widget.enableBlur),
+        icon: Symbols.aspect_ratio_rounded,
+        title: t.liveTvGuide.aspectRatio,
+        trailingText: _aspectLabel(widget.aspectMode),
+        onActivate: widget.onCycleAspectMode,
+      ),
+      _SettingsEntry(
+        icon: Symbols.bedtime_rounded,
+        title: t.videoSettings.sleepTimer,
+        trailingText: widget.isSleepTimerActive ? t.liveTvGuide.active : t.liveTvGuide.off,
+        onActivate: widget.onOpenSleepTimer,
       ),
       if (audioTracks.isNotEmpty)
         _SettingsEntry(
@@ -123,6 +235,86 @@ class _QuickSettingsDrawerState extends State<QuickSettingsDrawer> {
             widget.onSelectSubtitleTrack(next);
           },
         ),
+      _SettingsEntry(
+        icon: Symbols.schedule_rounded,
+        title: t.liveTvGuide.clockOverlay,
+        toggleValue: widget.showClockOverlay,
+        onActivate: () => widget.onShowClockOverlayChanged(!widget.showClockOverlay),
+      ),
+      _SettingsEntry(
+        icon: Symbols.query_stats_rounded,
+        title: t.liveTvGuide.streamStatsHud,
+        toggleValue: widget.showStatsOverlay,
+        onActivate: () => widget.onShowStatsOverlayChanged(!widget.showStatsOverlay),
+      ),
+      _SettingsEntry(
+        icon: Symbols.opacity_rounded,
+        title: t.liveTvGuide.guideOpacity,
+        trailingText: '${(widget.opacity * 100).round()}%',
+        onActivate: () {
+          final next = widget.opacity >= 0.92 ? 0.55 : (widget.opacity + 0.1).clamp(0.45, 0.95);
+          widget.onOpacityChanged(next);
+        },
+        onStep: (delta) => widget.onOpacityChanged((widget.opacity + delta * 0.05).clamp(0.45, 0.95)),
+      ),
+      _SettingsEntry(
+        icon: Symbols.density_medium_rounded,
+        title: t.liveTvGuide.rowDensity,
+        trailingText: _densityLabel(widget.rowDensity),
+        onActivate: () => _cycleDensity(1),
+        onStep: _cycleDensity,
+      ),
+      _SettingsEntry(
+        icon: Symbols.palette_rounded,
+        title: t.liveTvGuide.accentColor,
+        trailingText: _accentLabel(widget.accentPreset),
+        trailingColor: widget.accentPreset.color,
+        onActivate: () => _cycleAccent(1),
+        onStep: _cycleAccent,
+      ),
+      _SettingsEntry(
+        icon: Symbols.tag_rounded,
+        title: t.liveTvGuide.showChannelNumbers,
+        toggleValue: widget.showChannelNumbers,
+        onActivate: () => widget.onShowChannelNumbersChanged(!widget.showChannelNumbers),
+      ),
+      _SettingsEntry(
+        icon: Symbols.image_rounded,
+        title: t.liveTvGuide.showChannelLogos,
+        toggleValue: widget.showChannelLogos,
+        onActivate: () => widget.onShowChannelLogosChanged(!widget.showChannelLogos),
+      ),
+      _SettingsEntry(
+        icon: Symbols.access_time_rounded,
+        title: t.liveTvGuide.clockFormat,
+        trailingText: _clockFormatLabel(widget.use24HourClock),
+        onActivate: _cycleClockFormat,
+      ),
+      _SettingsEntry(
+        icon: Symbols.visibility_rounded,
+        title: t.liveTvGuide.autoPreviewOnFocus,
+        subtitle: t.liveTvGuide.autoPreviewSubtitle,
+        toggleValue: widget.autoPreviewOnFocus,
+        onActivate: () => widget.onAutoPreviewChanged(!widget.autoPreviewOnFocus),
+      ),
+      _SettingsEntry(
+        icon: Symbols.blur_on_rounded,
+        title: t.liveTvGuide.frostedBlur,
+        subtitle: t.liveTvGuide.frostedBlurSubtitle,
+        toggleValue: widget.enableBlur,
+        onActivate: () => widget.onBlurChanged(!widget.enableBlur),
+      ),
+      _SettingsEntry(icon: Symbols.search_rounded, title: t.liveTvGuide.searchGuide, onActivate: widget.onOpenSearch),
+      _SettingsEntry(
+        icon: Symbols.folder_managed_rounded,
+        title: t.liveTvGuide.manageGroupsAndChannels,
+        onActivate: widget.onOpenGroupManager,
+      ),
+      _SettingsEntry(
+        icon: Symbols.settings_remote_rounded,
+        title: t.liveTvGuide.remoteAndKeys,
+        onActivate: widget.onOpenRemoteSettings,
+      ),
       _SettingsEntry(
         icon: Symbols.featured_video_rounded,
         title: t.liveTvGuide.previewGuide,
@@ -179,8 +371,9 @@ class _QuickSettingsDrawerState extends State<QuickSettingsDrawer> {
   @override
   Widget build(BuildContext context) {
     final entries = _buildEntries();
+    final accent = widget.accentPreset.color;
     Widget panel = Container(
-      width: 340,
+      width: 370,
       height: double.infinity,
       decoration: BoxDecoration(
         color: LiveTvGuidePalette.scrim(widget.opacity),
@@ -198,7 +391,7 @@ class _QuickSettingsDrawerState extends State<QuickSettingsDrawer> {
               ),
               child: Row(
                 children: [
-                  const AppIcon(Symbols.tune_rounded, size: 20, color: LiveTvGuidePalette.accent),
+                  AppIcon(Symbols.tune_rounded, size: 20, color: accent),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
@@ -220,73 +413,75 @@ class _QuickSettingsDrawerState extends State<QuickSettingsDrawer> {
                 itemBuilder: (context, index) {
                   final entry = entries[index];
                   final focused = index == _focusedIndex.clamp(0, entries.length - 1);
-                  return GestureDetector(
-                    onTap: () {
-                      setState(() => _focusedIndex = index);
-                      entry.onActivate();
-                    },
-                    child: Container(
-                      margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                      decoration: BoxDecoration(
-                        color: focused ? LiveTvGuidePalette.cellFocused : Colors.transparent,
-                        borderRadius: const BorderRadius.all(Radius.circular(10)),
-                        border: Border.fromBorderSide(
-                          BorderSide(color: focused ? LiveTvGuidePalette.accent : Colors.transparent, width: 1.5),
+                  return ClickableCursor(
+                    child: GestureDetector(
+                      onTap: () {
+                        setState(() => _focusedIndex = index);
+                        entry.onActivate();
+                      },
+                      child: Container(
+                        margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                        decoration: BoxDecoration(
+                          color: focused ? LiveTvGuidePalette.cellFocused : Colors.transparent,
+                          borderRadius: const BorderRadius.all(Radius.circular(10)),
+                          border: Border.fromBorderSide(
+                            BorderSide(color: focused ? accent : Colors.transparent, width: 1.5),
+                          ),
                         ),
-                      ),
-                      child: Row(
-                        children: [
-                          AppIcon(
-                            entry.icon,
-                            size: 18,
-                            color: entry.destructive
-                                ? LiveTvGuidePalette.liveRed
-                                : focused
-                                ? LiveTvGuidePalette.accent
-                                : LiveTvGuidePalette.textSecondary,
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  entry.title,
-                                  style: TextStyle(
-                                    color: entry.destructive
-                                        ? LiveTvGuidePalette.liveRed
-                                        : LiveTvGuidePalette.textPrimary,
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                if (entry.subtitle != null) ...[
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    entry.subtitle!,
-                                    style: const TextStyle(color: LiveTvGuidePalette.textMuted, fontSize: 11),
-                                  ),
-                                ],
-                              ],
+                        child: Row(
+                          children: [
+                            AppIcon(
+                              entry.icon,
+                              size: 18,
+                              color: entry.destructive
+                                  ? LiveTvGuidePalette.liveRed
+                                  : focused
+                                  ? accent
+                                  : LiveTvGuidePalette.textSecondary,
                             ),
-                          ),
-                          if (entry.toggleValue != null)
-                            Switch(
-                              value: entry.toggleValue!,
-                              activeThumbColor: LiveTvGuidePalette.accent,
-                              onChanged: (_) => entry.onActivate(),
-                            )
-                          else if (entry.trailingText != null)
-                            Text(
-                              entry.trailingText!,
-                              style: const TextStyle(
-                                color: LiveTvGuidePalette.accent,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    entry.title,
+                                    style: TextStyle(
+                                      color: entry.destructive
+                                          ? LiveTvGuidePalette.liveRed
+                                          : LiveTvGuidePalette.textPrimary,
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  if (entry.subtitle != null) ...[
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      entry.subtitle!,
+                                      style: const TextStyle(color: LiveTvGuidePalette.textMuted, fontSize: 11),
+                                    ),
+                                  ],
+                                ],
                               ),
                             ),
-                        ],
+                            if (entry.toggleValue != null)
+                              Switch(
+                                value: entry.toggleValue!,
+                                activeThumbColor: accent,
+                                onChanged: (_) => entry.onActivate(),
+                              )
+                            else if (entry.trailingText != null)
+                              Text(
+                                entry.trailingText!,
+                                style: TextStyle(
+                                  color: entry.trailingColor ?? accent,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
                   );
@@ -328,6 +523,7 @@ class _SettingsEntry {
   final String title;
   final String? subtitle;
   final String? trailingText;
+  final Color? trailingColor;
   final bool? toggleValue;
   final bool destructive;
   final VoidCallback onActivate;
@@ -339,6 +535,7 @@ class _SettingsEntry {
     required this.onActivate,
     this.subtitle,
     this.trailingText,
+    this.trailingColor,
     this.toggleValue,
     this.destructive = false,
     this.onStep,

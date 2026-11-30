@@ -14,7 +14,10 @@ import 'package:plezy/screens/livetv/tv_guide/controllers/live_tv_guide_controll
 import 'package:plezy/screens/livetv/tv_guide/controllers/live_tv_player_controller.dart';
 import 'package:plezy/screens/livetv/tv_guide/live_tv_guide_shell.dart';
 import 'package:plezy/screens/livetv/tv_guide/overlays/bottom_info_bar.dart';
+import 'package:plezy/screens/livetv/tv_guide/overlays/group_manager_overlay.dart';
+import 'package:plezy/screens/livetv/tv_guide/overlays/live_tv_search_overlay.dart';
 import 'package:plezy/screens/livetv/tv_guide/overlays/preview_guide_overlay.dart';
+import 'package:plezy/screens/livetv/tv_guide/overlays/remote_settings_overlay.dart';
 import 'package:plezy/screens/livetv/tv_guide/overlays/side_channel_drawer.dart';
 import 'package:plezy/screens/livetv/tv_guide/overlays/transparent_epg_overlay.dart';
 import 'package:plezy/services/settings_service.dart';
@@ -139,6 +142,19 @@ void main() {
             expect(find.byType(BottomInfoBar), findsOneWidget);
             expect(find.byType(VolumeControl), findsOneWidget);
             expect(guide.mode, LiveTvOverlayMode.bottomInfoBar);
+
+            // Open Search, Group Manager, and Remote Settings overlays cleanly
+            guide.openSearch();
+            await tester.pump();
+            expect(find.byType(LiveTvSearchOverlay), findsOneWidget);
+
+            guide.openGroupManager();
+            await tester.pump();
+            expect(find.byType(GroupManagerOverlay), findsOneWidget);
+
+            guide.openRemoteSettings();
+            await tester.pump();
+            expect(find.byType(RemoteSettingsOverlay), findsOneWidget);
 
             // Unmount before shutting down mock channels
             await tester.pumpWidget(const SizedBox.shrink());

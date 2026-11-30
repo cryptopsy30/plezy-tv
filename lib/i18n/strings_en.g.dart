@@ -4183,6 +4183,9 @@ class Translations$liveTvGuide$en {
 	/// en: 'Channels'
 	String get channelList => 'Channels';
 
+	/// en: 'Full Screen'
+	String get directFullScreen => 'Full Screen';
+
 	/// en: 'Quick Settings'
 	String get quickSettings => 'Quick Settings';
 
@@ -4204,6 +4207,21 @@ class Translations$liveTvGuide$en {
 	/// en: 'OK: Watch • Back: Full Screen • Menu: Settings'
 	String get overlayHint => 'OK: Watch  •  Back: Full Screen  •  Menu: Settings';
 
+	/// en: 'Default Opening View'
+	String get defaultOpeningView => 'Default Opening View';
+
+	/// en: 'Picture-in-Picture'
+	String get pictureInPicture => 'Picture-in-Picture';
+
+	/// en: 'Keep watching Live TV in a corner while browsing Plezy'
+	String get pictureInPictureSubtitle => 'Keep watching Live TV in a corner while browsing Plezy';
+
+	/// en: 'Return to Live TV'
+	String get returnToLiveTv => 'Return to Live TV';
+
+	/// en: 'Close Picture-in-Picture'
+	String get closePip => 'Close Picture-in-Picture';
+
 	/// en: 'Guide Opacity'
 	String get guideOpacity => 'Guide Opacity';
 
@@ -4219,11 +4237,167 @@ class Translations$liveTvGuide$en {
 	/// en: 'Automatically tune highlighted channels in Preview Guide'
 	String get autoPreviewSubtitle => 'Automatically tune highlighted channels in Preview Guide';
 
+	/// en: 'Row Density'
+	String get rowDensity => 'Row Density';
+
+	/// en: 'Compact'
+	String get densityCompact => 'Compact';
+
+	/// en: 'Normal'
+	String get densityNormal => 'Normal';
+
+	/// en: 'Large'
+	String get densityLarge => 'Large';
+
+	/// en: 'Accent Color'
+	String get accentColor => 'Accent Color';
+
+	/// en: 'Plezy Monochrome'
+	String get accentMonochrome => 'Plezy Monochrome';
+
+	/// en: 'Crimson'
+	String get accentCrimson => 'Crimson';
+
+	/// en: 'Amber'
+	String get accentAmber => 'Amber';
+
+	/// en: 'Emerald'
+	String get accentEmerald => 'Emerald';
+
+	/// en: 'Cobalt'
+	String get accentCobalt => 'Cobalt';
+
+	/// en: 'Aspect Ratio'
+	String get aspectRatio => 'Aspect Ratio';
+
+	/// en: 'Fit'
+	String get aspectFit => 'Fit';
+
+	/// en: 'Zoom / Fill'
+	String get aspectFill => 'Zoom / Fill';
+
+	/// en: 'Stretch'
+	String get aspectStretch => 'Stretch';
+
+	/// en: 'Show Channel Numbers'
+	String get showChannelNumbers => 'Show Channel Numbers';
+
+	/// en: 'Show Channel Logos'
+	String get showChannelLogos => 'Show Channel Logos';
+
+	/// en: 'Clock Format'
+	String get clockFormat => 'Clock Format';
+
+	/// en: 'System'
+	String get clockAuto => 'System';
+
+	/// en: '12-Hour'
+	String get clock12h => '12-Hour';
+
+	/// en: '24-Hour'
+	String get clock24h => '24-Hour';
+
+	/// en: 'Corner Clock Overlay'
+	String get clockOverlay => 'Corner Clock Overlay';
+
+	/// en: 'Stream Stats HUD'
+	String get streamStatsHud => 'Stream Stats HUD';
+
+	/// en: 'Search Channels & Guide'
+	String get searchGuide => 'Search Channels & Guide';
+
+	/// en: 'Search channels, shows, or genres...'
+	String get searchHint => 'Search channels, shows, or genres...';
+
+	/// en: 'No matching channels or programs found'
+	String get noSearchResults => 'No matching channels or programs found';
+
+	/// en: 'Manage Groups & Channels'
+	String get manageGroupsAndChannels => 'Manage Groups & Channels';
+
+	/// en: 'Custom Groups'
+	String get customGroups => 'Custom Groups';
+
+	/// en: 'Order & Visibility'
+	String get channelOrderAndVisibility => 'Order & Visibility';
+
+	/// en: 'New Group'
+	String get createGroup => 'New Group';
+
+	/// en: 'Rename Group'
+	String get renameGroup => 'Rename Group';
+
+	/// en: 'Enter group name'
+	String get groupNameHint => 'Enter group name';
+
+	/// en: 'No custom groups yet. Create one to organize your favorite channels.'
+	String get noCustomGroups => 'No custom groups yet. Create one to organize your favorite channels.';
+
+	/// en: 'Select or create a custom group to assign channels'
+	String get selectOrCreateGroupHint => 'Select or create a custom group to assign channels';
+
+	/// en: 'Reorder channels or hide channels you don't watch.'
+	String get channelOrderHint => 'Reorder channels or hide channels you don\'t watch.';
+
+	/// en: 'Reset Order'
+	String get resetOrder => 'Reset Order';
+
+	/// en: 'Hide Channel'
+	String get hideChannel => 'Hide Channel';
+
+	/// en: 'Show Channel'
+	String get showChannel => 'Show Channel';
+
+	/// en: 'Remote & Key Remapping'
+	String get remoteAndKeys => 'Remote & Key Remapping';
+
+	/// en: 'Full-Screen Playback'
+	String get fullScreenControls => 'Full-Screen Playback';
+
+	/// en: 'TV Guide Shortcuts'
+	String get guideControls => 'TV Guide Shortcuts';
+
+	/// en: 'Reset Defaults'
+	String get resetDefaults => 'Reset Defaults';
+
+	/// en: 'Press any key...'
+	String get pressAnyKeyToBind => 'Press any key...';
+
+	/// en: 'Channel Up'
+	String get actionZapUp => 'Channel Up';
+
+	/// en: 'Channel Down'
+	String get actionZapDown => 'Channel Down';
+
+	/// en: 'Bottom Info Bar'
+	String get actionBottomInfo => 'Bottom Info Bar';
+
+	/// en: 'Play / Pause'
+	String get actionPausePlay => 'Play / Pause';
+
+	/// en: 'Sports'
+	String get genreSports => 'Sports';
+
+	/// en: 'News'
+	String get genreNews => 'News';
+
+	/// en: 'Movies'
+	String get genreMovies => 'Movies';
+
+	/// en: 'Kids'
+	String get genreKids => 'Kids';
+
+	/// en: 'Entertainment'
+	String get genreEntertainment => 'Entertainment';
+
 	/// en: 'Audio'
 	String get audioTrack => 'Audio';
 
 	/// en: 'Subtitles'
 	String get subtitles => 'Subtitles';
+
+	/// en: 'Active'
+	String get active => 'Active';
 
 	/// en: 'Off'
 	String get off => 'Off';
@@ -9775,6 +9949,7 @@ extension on Translations {
 			'liveTvGuide.previewGuide' => 'Preview Guide',
 			'liveTvGuide.overlayGuide' => 'Overlay Guide',
 			'liveTvGuide.channelList' => 'Channels',
+			'liveTvGuide.directFullScreen' => 'Full Screen',
 			'liveTvGuide.quickSettings' => 'Quick Settings',
 			'liveTvGuide.previousChannel' => 'Previous',
 			'liveTvGuide.upNext' => ({required Object title}) => 'Up Next: ${title}',
@@ -9782,13 +9957,70 @@ extension on Translations {
 			'liveTvGuide.selectToWatchFullScreen' => 'Press OK again for full screen',
 			'liveTvGuide.previewHint' => 'OK: Preview / Watch  •  Left: Groups  •  Back: Exit',
 			'liveTvGuide.overlayHint' => 'OK: Watch  •  Back: Full Screen  •  Menu: Settings',
+			'liveTvGuide.defaultOpeningView' => 'Default Opening View',
+			'liveTvGuide.pictureInPicture' => 'Picture-in-Picture',
+			'liveTvGuide.pictureInPictureSubtitle' => 'Keep watching Live TV in a corner while browsing Plezy',
+			'liveTvGuide.returnToLiveTv' => 'Return to Live TV',
+			'liveTvGuide.closePip' => 'Close Picture-in-Picture',
 			'liveTvGuide.guideOpacity' => 'Guide Opacity',
 			'liveTvGuide.frostedBlur' => 'Frosted Glass Blur',
 			'liveTvGuide.frostedBlurSubtitle' => 'Disabled by default on low-end TV devices for smooth video',
 			'liveTvGuide.autoPreviewOnFocus' => 'Auto-Preview on Focus',
 			'liveTvGuide.autoPreviewSubtitle' => 'Automatically tune highlighted channels in Preview Guide',
+			'liveTvGuide.rowDensity' => 'Row Density',
+			'liveTvGuide.densityCompact' => 'Compact',
+			'liveTvGuide.densityNormal' => 'Normal',
+			'liveTvGuide.densityLarge' => 'Large',
+			'liveTvGuide.accentColor' => 'Accent Color',
+			'liveTvGuide.accentMonochrome' => 'Plezy Monochrome',
+			'liveTvGuide.accentCrimson' => 'Crimson',
+			'liveTvGuide.accentAmber' => 'Amber',
+			'liveTvGuide.accentEmerald' => 'Emerald',
+			'liveTvGuide.accentCobalt' => 'Cobalt',
+			'liveTvGuide.aspectRatio' => 'Aspect Ratio',
+			'liveTvGuide.aspectFit' => 'Fit',
+			'liveTvGuide.aspectFill' => 'Zoom / Fill',
+			'liveTvGuide.aspectStretch' => 'Stretch',
+			'liveTvGuide.showChannelNumbers' => 'Show Channel Numbers',
+			'liveTvGuide.showChannelLogos' => 'Show Channel Logos',
+			'liveTvGuide.clockFormat' => 'Clock Format',
+			'liveTvGuide.clockAuto' => 'System',
+			'liveTvGuide.clock12h' => '12-Hour',
+			'liveTvGuide.clock24h' => '24-Hour',
+			'liveTvGuide.clockOverlay' => 'Corner Clock Overlay',
+			'liveTvGuide.streamStatsHud' => 'Stream Stats HUD',
+			'liveTvGuide.searchGuide' => 'Search Channels & Guide',
+			'liveTvGuide.searchHint' => 'Search channels, shows, or genres...',
+			'liveTvGuide.noSearchResults' => 'No matching channels or programs found',
+			'liveTvGuide.manageGroupsAndChannels' => 'Manage Groups & Channels',
+			'liveTvGuide.customGroups' => 'Custom Groups',
+			'liveTvGuide.channelOrderAndVisibility' => 'Order & Visibility',
+			'liveTvGuide.createGroup' => 'New Group',
+			'liveTvGuide.renameGroup' => 'Rename Group',
+			'liveTvGuide.groupNameHint' => 'Enter group name',
+			'liveTvGuide.noCustomGroups' => 'No custom groups yet. Create one to organize your favorite channels.',
+			'liveTvGuide.selectOrCreateGroupHint' => 'Select or create a custom group to assign channels',
+			'liveTvGuide.channelOrderHint' => 'Reorder channels or hide channels you don\'t watch.',
+			'liveTvGuide.resetOrder' => 'Reset Order',
+			'liveTvGuide.hideChannel' => 'Hide Channel',
+			'liveTvGuide.showChannel' => 'Show Channel',
+			'liveTvGuide.remoteAndKeys' => 'Remote & Key Remapping',
+			'liveTvGuide.fullScreenControls' => 'Full-Screen Playback',
+			'liveTvGuide.guideControls' => 'TV Guide Shortcuts',
+			'liveTvGuide.resetDefaults' => 'Reset Defaults',
+			'liveTvGuide.pressAnyKeyToBind' => 'Press any key...',
+			'liveTvGuide.actionZapUp' => 'Channel Up',
+			'liveTvGuide.actionZapDown' => 'Channel Down',
+			'liveTvGuide.actionBottomInfo' => 'Bottom Info Bar',
+			'liveTvGuide.actionPausePlay' => 'Play / Pause',
+			'liveTvGuide.genreSports' => 'Sports',
+			'liveTvGuide.genreNews' => 'News',
+			'liveTvGuide.genreMovies' => 'Movies',
+			'liveTvGuide.genreKids' => 'Kids',
+			'liveTvGuide.genreEntertainment' => 'Entertainment',
 			'liveTvGuide.audioTrack' => 'Audio',
 			'liveTvGuide.subtitles' => 'Subtitles',
+			'liveTvGuide.active' => 'Active',
 			'liveTvGuide.off' => 'Off',
 			'liveTvGuide.mute' => 'Mute',
 			'liveTvGuide.unmute' => 'Unmute',
@@ -10206,6 +10438,8 @@ extension on Translations {
 			'companionRemote.remote.previous' => 'Previous',
 			'companionRemote.remote.playPause' => 'Play/Pause',
 			'companionRemote.remote.next' => 'Next',
+			_ => null,
+		} ?? switch (path) {
 			'companionRemote.remote.seekBack' => 'Seek Back',
 			'companionRemote.remote.stop' => 'Stop',
 			'companionRemote.remote.seekForward' => 'Seek Fwd',
@@ -10264,8 +10498,6 @@ extension on Translations {
 			'performanceOverlay.dvRouteDecoder' => 'Dolby Vision decoder',
 			'performanceOverlay.dvRouteDecoderP81' => 'Dolby Vision decoder (P7→8.1)',
 			'performanceOverlay.dvRouteBaseLayer' => 'Base layer',
-			_ => null,
-		} ?? switch (path) {
 			'performanceOverlay.dvRouteBaseLayerHdr10' => 'HDR10 base layer',
 			'performanceOverlay.dvRouteBaseLayerHlg' => 'HLG base layer',
 			'performanceOverlay.dvRouteBaseLayerSdr' => 'SDR base layer',

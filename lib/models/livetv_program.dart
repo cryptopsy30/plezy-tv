@@ -36,6 +36,9 @@ class LiveTvProgram {
   final String? liveDvrKey;
   final String? providerIdentifier;
 
+  /// Genre tags attached to the airing by Plex/Jellyfin (`Genre[].tag`).
+  final List<String> genres;
+
   LiveTvProgram({
     this.key,
     this.ratingKey,
@@ -62,6 +65,7 @@ class LiveTvProgram {
     this.serverName,
     this.liveDvrKey,
     this.providerIdentifier,
+    this.genres = const [],
   });
 
   factory LiveTvProgram.fromJson(Map<String, dynamic> json, {Map<String, dynamic>? mediaOverride}) {
@@ -91,6 +95,15 @@ class LiveTvProgram {
       return hasOverride ? (fromMedia ?? fromJson) : (fromJson ?? fromMedia);
     }
 
+    final rawGenres = json['Genre'] as List?;
+    final genres = rawGenres == null
+        ? const <String>[]
+        : rawGenres
+              .map((entry) => entry is Map ? entry['tag']?.toString().trim() : entry?.toString().trim())
+              .whereType<String>()
+              .where((tag) => tag.isNotEmpty)
+              .toList(growable: false);
+
     return LiveTvProgram(
       key: json['key'] as String?,
       ratingKey: json['ratingKey'] as String?,
@@ -114,6 +127,7 @@ class LiveTvProgram {
       premiere: pickBool('premiere'),
       subscriptionId: json['subscriptionID']?.toString(),
       grandparentSubscriptionId: json['grandparentSubscriptionID']?.toString(),
+      genres: genres,
     );
   }
 
@@ -144,6 +158,7 @@ class LiveTvProgram {
       serverName: serverName ?? this.serverName,
       liveDvrKey: liveDvrKey ?? this.liveDvrKey,
       providerIdentifier: providerIdentifier ?? this.providerIdentifier,
+      genres: genres,
     );
   }
 

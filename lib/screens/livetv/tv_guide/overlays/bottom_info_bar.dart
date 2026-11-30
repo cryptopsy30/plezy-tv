@@ -31,6 +31,7 @@ class BottomInfoBar extends StatefulWidget {
   final bool hasPreviousChannel;
   final double opacity;
   final bool enableBlur;
+  final Color accentColor;
   final VideoVolumeController? volumeController;
   final ValueChanged<LiveTvChannel> onSelectRecent;
   final VoidCallback onPreviousChannel;
@@ -39,6 +40,9 @@ class BottomInfoBar extends StatefulWidget {
   final VoidCallback onOpenPreviewGuide;
   final VoidCallback onOpenSideChannelList;
   final VoidCallback onToggleMute;
+  final VoidCallback? onOpenSearch;
+  final VoidCallback? onEnterPip;
+  final VoidCallback? onCycleAspectMode;
   final VoidCallback onOpenQuickSettings;
   final VoidCallback onExitLiveTv;
   final VoidCallback onClose;
@@ -54,6 +58,7 @@ class BottomInfoBar extends StatefulWidget {
     required this.hasPreviousChannel,
     required this.opacity,
     required this.enableBlur,
+    this.accentColor = LiveTvGuidePalette.accent,
     this.volumeController,
     required this.onSelectRecent,
     required this.onPreviousChannel,
@@ -62,6 +67,9 @@ class BottomInfoBar extends StatefulWidget {
     required this.onOpenPreviewGuide,
     required this.onOpenSideChannelList,
     required this.onToggleMute,
+    this.onOpenSearch,
+    this.onEnterPip,
+    this.onCycleAspectMode,
     required this.onOpenQuickSettings,
     required this.onExitLiveTv,
     required this.onClose,
@@ -128,6 +136,20 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
         label: widget.isMuted ? t.liveTvGuide.unmute : t.liveTvGuide.mute,
         active: widget.isMuted,
         onPressed: widget.onToggleMute,
+      ),
+    if (widget.onOpenSearch != null)
+      _QuickActionItem(icon: Symbols.search_rounded, label: t.liveTvGuide.searchGuide, onPressed: widget.onOpenSearch!),
+    if (widget.onEnterPip != null)
+      _QuickActionItem(
+        icon: Symbols.picture_in_picture_alt_rounded,
+        label: t.liveTvGuide.pictureInPicture,
+        onPressed: widget.onEnterPip!,
+      ),
+    if (widget.onCycleAspectMode != null)
+      _QuickActionItem(
+        icon: Symbols.aspect_ratio_rounded,
+        label: t.liveTvGuide.aspectRatio,
+        onPressed: widget.onCycleAspectMode!,
       ),
     _QuickActionItem(
       icon: Symbols.tune_rounded,

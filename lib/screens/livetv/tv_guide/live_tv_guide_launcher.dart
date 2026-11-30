@@ -7,6 +7,7 @@ import '../../../i18n/strings.g.dart';
 import '../../../mixins/refreshable.dart';
 import '../../../mixins/tab_visibility_aware.dart';
 import '../../../models/livetv_guide/live_tv_guide_models.dart';
+import '../../../services/livetv/live_tv_pip_controller.dart';
 import '../../../utils/video_player_navigation.dart';
 import '../../../widgets/app_icon.dart';
 import '../live_tv_screen.dart';
@@ -75,7 +76,17 @@ class _LiveTvGuideLauncherState extends State<LiveTvGuideLauncher>
     setState(() => _isGuideOpen = true);
     try {
       final navigator = Navigator.of(context);
-      final route = VideoPlayerRoute(builder: (_) => const LiveTvGuideShell());
+      final adopted = LiveTvPipController.instance.takeSessionForShell();
+      final route = VideoPlayerRoute(
+        builder: (_) => adopted == null
+            ? const LiveTvGuideShell()
+            : LiveTvGuideShell(
+                guideController: adopted.guideController,
+                playerController: adopted.playerController,
+                adoptProvidedControllers: true,
+                autoLoad: false,
+              ),
+      );
       await route.push(navigator);
     } finally {
       if (mounted) {

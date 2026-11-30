@@ -54,12 +54,20 @@ class PreviewGuideOverlay extends StatefulWidget {
   final String? loadError;
   final bool sidebarExpanded;
   final VideoVolumeController? volumeController;
+  final LiveTvRowDensity rowDensity;
+  final Color accentColor;
+  final bool showChannelNumbers;
+  final bool showChannelLogos;
+  final bool? use24HourClock;
   final ValueChanged<bool> onSidebarExpandedChanged;
   final ValueChanged<String> onSelectGroup;
   final ValueChanged<LiveTvChannel> onSelectChannel;
   final ValueChanged<LiveTvChannel> onFocusChannel;
   final ValueChanged<LiveTvChannel> onToggleFavorite;
   final VoidCallback onExpandPreviewToFullScreen;
+  final VoidCallback? onOpenSearch;
+  final VoidCallback? onOpenQuickSettings;
+  final VoidCallback? onEnterPip;
   final ValueChanged<int> onShiftTimeHours;
   final VoidCallback onJumpToNow;
   final VoidCallback onReloadGuide;
@@ -81,12 +89,20 @@ class PreviewGuideOverlay extends StatefulWidget {
     required this.loadError,
     required this.sidebarExpanded,
     this.volumeController,
+    this.rowDensity = LiveTvRowDensity.normal,
+    this.accentColor = LiveTvGuidePalette.accent,
+    this.showChannelNumbers = true,
+    this.showChannelLogos = true,
+    this.use24HourClock,
     required this.onSidebarExpandedChanged,
     required this.onSelectGroup,
     required this.onSelectChannel,
     required this.onFocusChannel,
     required this.onToggleFavorite,
     required this.onExpandPreviewToFullScreen,
+    this.onOpenSearch,
+    this.onOpenQuickSettings,
+    this.onEnterPip,
     required this.onShiftTimeHours,
     required this.onJumpToNow,
     required this.onReloadGuide,
@@ -436,6 +452,11 @@ class _PreviewGuideOverlayState extends State<PreviewGuideOverlay> {
                           gridStart: widget.gridStart,
                           gridEnd: widget.gridEnd,
                           isLoadingPrograms: widget.isLoadingPrograms,
+                          rowDensity: widget.rowDensity,
+                          accentColor: widget.accentColor,
+                          showChannelNumbers: widget.showChannelNumbers,
+                          showChannelLogos: widget.showChannelLogos,
+                          use24HourClock: widget.use24HourClock,
                           onSelectChannel: widget.onSelectChannel,
                           onLongPressChannel: widget.onToggleFavorite,
                           onFocusChanged: (ch, prog) {
@@ -525,9 +546,79 @@ class _PreviewGuideOverlayState extends State<PreviewGuideOverlay> {
               ),
             ),
             const Spacer(),
+            if (widget.onOpenSearch != null) ...[
+              Tooltip(
+                message: t.liveTvGuide.searchGuide,
+                child: ClickableCursor(
+                  child: GestureDetector(
+                    onTap: widget.onOpenSearch,
+                    child: Container(
+                      width: 32,
+                      height: 32,
+                      decoration: const BoxDecoration(
+                        color: LiveTvGuidePalette.surfaceElevated,
+                        borderRadius: BorderRadius.all(Radius.circular(8)),
+                        border: Border.fromBorderSide(BorderSide(color: LiveTvGuidePalette.borderSubtle)),
+                      ),
+                      alignment: Alignment.center,
+                      child: AppIcon(Symbols.search_rounded, size: 17, color: widget.accentColor),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+            ],
+            if (widget.onEnterPip != null) ...[
+              Tooltip(
+                message: t.liveTvGuide.pictureInPicture,
+                child: ClickableCursor(
+                  child: GestureDetector(
+                    onTap: widget.onEnterPip,
+                    child: Container(
+                      width: 32,
+                      height: 32,
+                      decoration: const BoxDecoration(
+                        color: LiveTvGuidePalette.surfaceElevated,
+                        borderRadius: BorderRadius.all(Radius.circular(8)),
+                        border: Border.fromBorderSide(BorderSide(color: LiveTvGuidePalette.borderSubtle)),
+                      ),
+                      alignment: Alignment.center,
+                      child: const AppIcon(
+                        Symbols.picture_in_picture_alt_rounded,
+                        size: 17,
+                        color: LiveTvGuidePalette.textPrimary,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+            ],
+            if (widget.onOpenQuickSettings != null) ...[
+              Tooltip(
+                message: t.liveTvGuide.quickSettings,
+                child: ClickableCursor(
+                  child: GestureDetector(
+                    onTap: widget.onOpenQuickSettings,
+                    child: Container(
+                      width: 32,
+                      height: 32,
+                      decoration: const BoxDecoration(
+                        color: LiveTvGuidePalette.surfaceElevated,
+                        borderRadius: BorderRadius.all(Radius.circular(8)),
+                        border: Border.fromBorderSide(BorderSide(color: LiveTvGuidePalette.borderSubtle)),
+                      ),
+                      alignment: Alignment.center,
+                      child: const AppIcon(Symbols.tune_rounded, size: 17, color: LiveTvGuidePalette.textPrimary),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+            ],
             if (PlatformDetector.isDesktopOS() &&
                 widget.volumeController != null &&
-                MediaQuery.sizeOf(context).width >= 820) ...[
+                MediaQuery.sizeOf(context).width >= 960) ...[
               Container(
                 padding: const EdgeInsets.only(right: 10),
                 decoration: const BoxDecoration(

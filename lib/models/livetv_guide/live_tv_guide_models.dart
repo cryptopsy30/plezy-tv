@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 
+import '../livetv_channel.dart';
+import '../livetv_program.dart';
+
 /// Active presentation layer inside the persistent Live TV shell.
 enum LiveTvOverlayMode {
   /// Guide-first entry view: live video box + program synopsis above the EPG grid.
   previewGuide,
 
-  /// Clean full-screen live playback (with optional transient zap banner).
+  /// Clean full-screen live playback (with optional transient zap banner / HUD).
   fullscreen,
 
   /// Full-screen translucent EPG grid floated over full-screen live video.
@@ -17,12 +20,160 @@ enum LiveTvOverlayMode {
   /// Translucent bottom HUD with program progress, Up Next, recents, and quick actions.
   bottomInfoBar,
 
-  /// Right-edge translucent quick settings drawer (opacity, blur, audio, subtitles, exit).
+  /// Right-edge translucent quick settings drawer (appearance, tracks, exit, etc.).
   quickSettings,
+
+  /// Universal channel & EPG program search overlay.
+  search,
+
+  /// Custom local groups, hidden channels, and channel reordering manager.
+  groupManager,
+
+  /// Remote control & keyboard action remapping overlay.
+  remoteSettings,
 }
 
-/// Built-in channel group categories shown in the guide sidebar and side drawer.
-enum LiveTvGuideGroupKind { all, favorites, recent, server }
+/// Configurable opening view when first entering the Live TV section.
+enum LiveTvDefaultView {
+  previewGuide,
+  transparentEpg,
+  sideChannelList,
+  fullscreen;
+
+  LiveTvOverlayMode toOverlayMode() => switch (this) {
+    LiveTvDefaultView.previewGuide => LiveTvOverlayMode.previewGuide,
+    LiveTvDefaultView.transparentEpg => LiveTvOverlayMode.transparentEpg,
+    LiveTvDefaultView.sideChannelList => LiveTvOverlayMode.sideChannelList,
+    LiveTvDefaultView.fullscreen => LiveTvOverlayMode.fullscreen,
+  };
+
+  static LiveTvDefaultView fromStorage(String? value) {
+    for (final v in values) {
+      if (v.name == value) return v;
+    }
+    return LiveTvDefaultView.previewGuide;
+  }
+}
+
+/// EPG row height & typography density preset.
+enum LiveTvRowDensity {
+  compact(rowHeight: 50, titleFontSize: 12, subtitleFontSize: 10),
+  normal(rowHeight: 62, titleFontSize: 13, subtitleFontSize: 11),
+  large(rowHeight: 76, titleFontSize: 15, subtitleFontSize: 12);
+
+  final double rowHeight;
+  final double titleFontSize;
+  final double subtitleFontSize;
+
+  const LiveTvRowDensity({required this.rowHeight, required this.titleFontSize, required this.subtitleFontSize});
+
+  static LiveTvRowDensity fromStorage(String? value) {
+    for (final v in values) {
+      if (v.name == value) return v;
+    }
+    return LiveTvRowDensity.normal;
+  }
+}
+
+/// Selectable accent preset for Live TV focus rings & highlights.
+/// Defaults to Plezy's monochrome white/silver (`#EDEDED`).
+enum LiveTvAccentPreset {
+  monochrome(Color(0xFFEDEDED)),
+  crimson(Color(0xFFEF4444)),
+  amber(Color(0xFFF59E0B)),
+  emerald(Color(0xFF10B981)),
+  cobalt(Color(0xFF60A5FA));
+
+  final Color color;
+
+  const LiveTvAccentPreset(this.color);
+
+  static LiveTvAccentPreset fromStorage(String? value) {
+    for (final v in values) {
+      if (v.name == value) return v;
+    }
+    return LiveTvAccentPreset.monochrome;
+  }
+}
+
+/// Live video aspect ratio & zoom modes.
+enum LiveTvAspectMode {
+  fit,
+  fill,
+  stretch,
+  ratio16x9,
+  ratio4x3;
+
+  LiveTvAspectMode get next => values[(index + 1) % values.length];
+}
+
+/// Dynamic EPG genre smart groups inferred from airing program metadata.
+enum LiveTvSmartGenre {
+  sports,
+  news,
+  movies,
+  kids,
+  entertainment;
+
+  String get groupId => 'genre:$name';
+
+  bool matchesProgram(LiveTvProgram program) {
+    final normalizedTags = program.genres.map((g) => g.toLowerCase()).toList(growable: false);
+    final programType = (program.type ?? '').toLowerCase();
+    bool hasAny(List<String> keywords) {
+      for (final tag in normalizedTags) {
+        for (final kw in keywords) {
+          if (tag.contains(kw)) return true;
+        }
+      }
+      return false;
+    }
+
+    return switch (this) {
+      LiveTvSmartGenre.sports => hasAny(const [
+        'sport',
+        'football',
+        'basketball',
+        'baseball',
+        'hockey',
+        'soccer',
+        'golf',
+        'tennis',
+        'racing',
+        'wrestling',
+        'mma',
+        'boxing',
+      ]),
+      LiveTvSmartGenre.news => hasAny(const [
+        'news',
+        'public affairs',
+        'weather',
+        'politics',
+        'business',
+        'newsmagazine',
+      ]),
+      LiveTvSmartGenre.movies => programType == 'movie' || hasAny(const ['movie', 'film', 'cinema']),
+      LiveTvSmartGenre.kids => hasAny(const ['kid', 'children', 'animation', 'cartoon', 'family', 'anime']),
+      LiveTvSmartGenre.entertainment => hasAny(const [
+        'comedy',
+        'drama',
+        'reality',
+        'talk',
+        'variety',
+        'music',
+        'game show',
+        'entertainment',
+        'sci-fi',
+        'action',
+        'thriller',
+        'documentary',
+      ]),
+    };
+  }
+}
+
+/// Built-in and user-defined channel group categories shown in the sidebar & side drawer.
+enum LiveTvGuideGroupKind { all, favorites, recent, genre, custom, server }
 
 /// A selectable channel group in the Live TV sidebar / side drawer.
 @immutable
@@ -32,6 +183,7 @@ class LiveTvGuideGroup {
   final LiveTvGuideGroupKind kind;
   final String? serverId;
   final String? dvrKey;
+  final LiveTvSmartGenre? smartGenre;
   final int channelCount;
 
   const LiveTvGuideGroup({
@@ -40,8 +192,53 @@ class LiveTvGuideGroup {
     required this.kind,
     this.serverId,
     this.dvrKey,
+    this.smartGenre,
     this.channelCount = 0,
   });
+}
+
+/// User-created local channel group persisted via [LiveTvHistoryStore].
+@immutable
+class LiveTvCustomGroup {
+  final String id;
+  final String name;
+  final List<String> channelScopeKeys;
+
+  const LiveTvCustomGroup({required this.id, required this.name, this.channelScopeKeys = const []});
+
+  String get groupId => 'custom:$id';
+
+  LiveTvCustomGroup copyWith({String? name, List<String>? channelScopeKeys}) {
+    return LiveTvCustomGroup(
+      id: id,
+      name: name ?? this.name,
+      channelScopeKeys: channelScopeKeys ?? this.channelScopeKeys,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'channels': channelScopeKeys};
+
+  static LiveTvCustomGroup? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final id = raw['id']?.toString().trim();
+    final name = raw['name']?.toString().trim();
+    if (id == null || id.isEmpty || name == null || name.isEmpty) return null;
+    final rawChannels = raw['channels'] as List?;
+    final channels = rawChannels == null
+        ? const <String>[]
+        : rawChannels.map((e) => e.toString()).where((s) => s.isNotEmpty).toList(growable: false);
+    return LiveTvCustomGroup(id: id, name: name, channelScopeKeys: channels);
+  }
+}
+
+/// Search match returned by universal channel & EPG search.
+@immutable
+class LiveTvSearchHit {
+  final LiveTvChannel channel;
+  final LiveTvProgram? program;
+  final bool isLiveMatch;
+
+  const LiveTvSearchHit({required this.channel, this.program, required this.isLiveMatch});
 }
 
 /// Visual tokens aligned with Plezy's monochrome black / OLED theme.

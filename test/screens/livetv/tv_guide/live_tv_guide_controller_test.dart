@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plezy/models/livetv_channel.dart';
 import 'package:plezy/models/livetv_guide/live_tv_guide_models.dart';
+import 'package:plezy/models/livetv_program.dart';
 import 'package:plezy/screens/livetv/tv_guide/controllers/live_tv_guide_controller.dart';
 import 'package:plezy/services/livetv/live_tv_history_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -108,5 +109,109 @@ void main() {
           .key,
       '2',
     );
+  });
+
+  test('default opening view persists and initializes controller mode on creation', () async {
+    final prefs = await SharedPreferences.getInstance();
+    final store = LiveTvHistoryStore(prefs);
+    final first = LiveTvGuideController(historyStore: store);
+    addTearDown(first.dispose);
+
+    expect(first.mode, LiveTvOverlayMode.previewGuide);
+    await first.setDefaultView(LiveTvDefaultView.fullscreen);
+    expect(store.defaultView, LiveTvDefaultView.fullscreen);
+
+    final reopened = LiveTvGuideController(historyStore: store);
+    addTearDown(reopened.dispose);
+    expect(reopened.mode, LiveTvOverlayMode.fullscreen);
+  });
+
+  test('smart EPG genre groups, custom groups CRUD, hidden channels, reordering, and search work cleanly', () async {
+    final prefs = await SharedPreferences.getInstance();
+    final store = LiveTvHistoryStore(prefs);
+    final controller = LiveTvGuideController(historyStore: store);
+    addTearDown(controller.dispose);
+
+    final nowEpoch = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final c1 = _ch('1', '2.1', 'ESPN');
+    final c2 = _ch('2', '4.1', 'CNN');
+    final c3 = _ch('3', '7.1', 'HBO');
+
+    final p1 = LiveTvProgram.fromJson({
+      'title': 'Championship Game',
+      'summary': 'Live playoff action',
+      'beginsAt': nowEpoch - 600,
+      'endsAt': nowEpoch + 3000,
+      'channelIdentifier': '1',
+      'Genre': [
+        {'tag': 'Sports'},
+        {'tag': 'Basketball'},
+      ],
+    });
+    final p2 = LiveTvProgram.fromJson({
+      'title': 'Evening Headlines',
+      'summary': 'World news briefing',
+      'beginsAt': nowEpoch - 600,
+      'endsAt': nowEpoch + 3000,
+      'channelIdentifier': '2',
+      'Genre': [
+        {'tag': 'News'},
+      ],
+    });
+    final p3 = LiveTvProgram.fromJson({
+      'title': 'Sci-Fi Blockbuster',
+      'type': 'movie',
+      'beginsAt': nowEpoch + 3600,
+      'endsAt': nowEpoch + 9000,
+      'channelIdentifier': '3',
+      'Genre': [
+        {'tag': 'Movie'},
+      ],
+    });
+
+    expect(p1.genres, ['Sports', 'Basketball']);
+    controller.seedForTest(channels: [c1, c2, c3], programs: [p1, p2, p3]);
+
+    // Smart EPG genre auto-groups
+    final groups = controller.buildGroups(
+      allLabel: 'All',
+      favoritesLabel: 'Favorites',
+      recentLabel: 'Recent',
+      recentScopeKeys: const [],
+      smartGenreLabels: const {LiveTvSmartGenre.sports: 'Sports', LiveTvSmartGenre.news: 'News'},
+    );
+    expect(groups.any((g) => g.id == LiveTvSmartGenre.sports.groupId && g.channelCount == 1), isTrue);
+    expect(groups.any((g) => g.id == LiveTvSmartGenre.news.groupId && g.channelCount == 1), isTrue);
+    expect(controller.channelsForGroup(LiveTvSmartGenre.sports.groupId, recentScopeKeys: const []).single.key, '1');
+
+    // Custom local group CRUD + membership
+    final custom = await controller.createCustomGroup('Weekend');
+    await controller.toggleChannelInCustomGroup(custom.id, c1);
+    await controller.toggleChannelInCustomGroup(custom.id, c3);
+    expect(controller.channelsForGroup(custom.groupId, recentScopeKeys: const []).map((c) => c.key), ['1', '3']);
+    await controller.renameCustomGroup(custom.id, 'Top Picks');
+    expect(controller.customGroups.single.name, 'Top Picks');
+
+    // Channel reordering & hiding
+    await controller.moveChannel(2, 0);
+    expect(controller.allChannels.map((c) => c.key), ['3', '1', '2']);
+    await controller.toggleChannelHidden(c2);
+    expect(controller.allChannels.map((c) => c.key), ['3', '1']);
+    expect(controller.allChannelsIncludingHidden.map((c) => c.key), ['3', '1', '2']);
+    await controller.toggleChannelHidden(c2);
+    await controller.resetChannelOrder();
+    expect(controller.allChannels.map((c) => c.key), ['1', '2', '3']);
+
+    // Universal channel & EPG search
+    final channelHits = controller.searchGuide('espn');
+    expect(channelHits.single.channel.key, '1');
+    expect(channelHits.single.isLiveMatch, isTrue);
+
+    final upcomingHits = controller.searchGuide('blockbuster');
+    expect(upcomingHits.single.channel.key, '3');
+    expect(upcomingHits.single.isLiveMatch, isFalse);
+
+    await controller.deleteCustomGroup(custom.id);
+    expect(controller.customGroups, isEmpty);
   });
 }

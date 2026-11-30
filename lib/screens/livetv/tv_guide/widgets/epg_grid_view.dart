@@ -27,6 +27,11 @@ class EpgGridView extends StatefulWidget {
   final DateTime gridEnd;
   final bool isLoadingPrograms;
   final bool transparentCells;
+  final LiveTvRowDensity rowDensity;
+  final Color accentColor;
+  final bool showChannelNumbers;
+  final bool showChannelLogos;
+  final bool? use24HourClock;
   final FocusNode? focusNode;
   final ValueChanged<LiveTvChannel> onSelectChannel;
   final ValueChanged<LiveTvChannel>? onLongPressChannel;
@@ -51,6 +56,11 @@ class EpgGridView extends StatefulWidget {
     this.onShiftTimeHours,
     this.onJumpToNow,
     this.transparentCells = false,
+    this.rowDensity = LiveTvRowDensity.normal,
+    this.accentColor = LiveTvGuidePalette.accent,
+    this.showChannelNumbers = true,
+    this.showChannelLogos = true,
+    this.use24HourClock,
     this.focusNode,
   });
 
@@ -61,9 +71,10 @@ class EpgGridView extends StatefulWidget {
 class _EpgGridViewState extends State<EpgGridView> {
   static const double _channelColWidth = 210.0;
   static const double _slotWidth = 200.0;
-  static const double _rowHeight = 58.0;
   static const double _headerHeight = 36.0;
   static const int _minutesPerSlot = 30;
+
+  double get _rowHeight => widget.rowDensity.rowHeight;
 
   late final FocusNode _internalFocusNode;
   final ScrollController _headerHScroll = ScrollController();
@@ -303,7 +314,8 @@ class _EpgGridViewState extends State<EpgGridView> {
       );
     }
 
-    final timeFmt = DateFormat.jm();
+    final use24h = widget.use24HourClock ?? MediaQuery.alwaysUse24HourFormatOf(context);
+    final timeFmt = use24h ? DateFormat.Hm() : DateFormat.jm();
     final now = DateTime.now();
     final nowOffsetPx = now.difference(widget.gridStart).inMinutes * _pixelsPerMinute;
     final showNowLine = nowOffsetPx >= 0 && nowOffsetPx <= _totalGridWidth;
@@ -490,35 +502,37 @@ class _EpgGridViewState extends State<EpgGridView> {
         decoration: BoxDecoration(
           color: bg,
           border: Border(
-            left: BorderSide(color: isPlaying ? LiveTvGuidePalette.accent : Colors.transparent, width: 3),
+            left: BorderSide(color: isPlaying ? widget.accentColor : Colors.transparent, width: 3),
             right: const BorderSide(color: LiveTvGuidePalette.borderSubtle),
             bottom: const BorderSide(color: LiveTvGuidePalette.borderSubtle),
           ),
         ),
         child: Row(
           children: [
-            if (channel.number != null && channel.number!.isNotEmpty)
+            if (widget.showChannelNumbers && channel.number != null && channel.number!.isNotEmpty)
               SizedBox(
                 width: 38,
                 child: Text(
                   channel.number!,
                   style: TextStyle(
-                    color: isFocusedRow ? LiveTvGuidePalette.accent : LiveTvGuidePalette.textSecondary,
-                    fontSize: 12,
+                    color: isFocusedRow ? widget.accentColor : LiveTvGuidePalette.textSecondary,
+                    fontSize: widget.rowDensity.subtitleFontSize + 1,
                     fontWeight: FontWeight.w700,
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-            ChannelLogoBadge(channel: channel, width: 34, height: 24),
-            const SizedBox(width: 8),
+            if (widget.showChannelLogos) ...[
+              ChannelLogoBadge(channel: channel, width: 34, height: 24),
+              const SizedBox(width: 8),
+            ],
             Expanded(
               child: Text(
                 channel.displayName,
                 style: TextStyle(
                   color: LiveTvGuidePalette.textPrimary,
-                  fontSize: 13,
+                  fontSize: widget.rowDensity.titleFontSize,
                   fontWeight: isPlaying || isFocusedRow ? FontWeight.w700 : FontWeight.w500,
                 ),
                 maxLines: 1,
@@ -630,7 +644,7 @@ class _EpgGridViewState extends State<EpgGridView> {
           decoration: BoxDecoration(
             color: bg,
             border: isFocusedCell
-                ? const Border.fromBorderSide(BorderSide(color: LiveTvGuidePalette.accent, width: 2))
+                ? Border.fromBorderSide(BorderSide(color: widget.accentColor, width: 2))
                 : const Border(
                     right: BorderSide(color: LiveTvGuidePalette.borderSubtle),
                     bottom: BorderSide(color: LiveTvGuidePalette.borderSubtle),
@@ -644,7 +658,7 @@ class _EpgGridViewState extends State<EpgGridView> {
                 program.displayTitle,
                 style: TextStyle(
                   color: LiveTvGuidePalette.textPrimary,
-                  fontSize: 13,
+                  fontSize: widget.rowDensity.titleFontSize,
                   fontWeight: isFocusedCell || progress != null ? FontWeight.w700 : FontWeight.w500,
                 ),
                 maxLines: 1,
@@ -658,13 +672,13 @@ class _EpgGridViewState extends State<EpgGridView> {
                     value: progress,
                     minHeight: 3,
                     backgroundColor: const Color(0x33FFFFFF),
-                    color: LiveTvGuidePalette.accent,
+                    color: widget.accentColor,
                   ),
                 )
               else
                 Text(
                   formatProgramTimeRange(program),
-                  style: const TextStyle(color: LiveTvGuidePalette.textMuted, fontSize: 11),
+                  style: TextStyle(color: LiveTvGuidePalette.textMuted, fontSize: widget.rowDensity.subtitleFontSize),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),

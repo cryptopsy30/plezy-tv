@@ -6,6 +6,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import '../../../../media/ids.dart';
 import '../../../../media/live_tv_support.dart';
 import '../../../../models/livetv_channel.dart';
+import '../../../../models/livetv_guide/live_tv_guide_models.dart';
 import '../../../../mpv/mpv.dart';
 import '../../../../mpv/player/player_native.dart';
 import '../../../../providers/multi_server_provider.dart';
@@ -51,6 +52,8 @@ class LiveTvPlayerController extends ChangeNotifier {
   final ValueNotifier<bool> _hasFirstFrameNotifier = ValueNotifier<bool>(false);
   bool _isMuted = false;
   bool _volumeAppliedToPlayer = false;
+  LiveTvAspectMode _aspectMode = LiveTvAspectMode.fit;
+  VoidCallback? onShutdownRequested;
   bool _isZapBannerVisible = false;
   String? _errorKey;
   int _errorSequence = 0;
@@ -102,6 +105,7 @@ class LiveTvPlayerController extends ChangeNotifier {
   bool get hasFirstFrame => _hasFirstFrameNotifier.value;
   ValueListenable<bool> get hasFirstFrameListenable => _hasFirstFrameNotifier;
   bool get isMuted => _volumeController != null ? _volumeController!.value == 0 : _isMuted;
+  LiveTvAspectMode get aspectMode => _aspectMode;
   bool get isZapBannerVisible => _isZapBannerVisible;
   bool get isPlaying => _player?.state.playing ?? false;
   String? get errorKey => _errorKey;
@@ -255,6 +259,34 @@ class LiveTvPlayerController extends ChangeNotifier {
   void adjustVolume(double delta) {
     if (_disposed) return;
     _volumeController?.adjust(delta);
+  }
+
+  /// Apply aspect ratio / zoom mode to the active player (mpv panscan / aspect override).
+  Future<void> setAspectMode(LiveTvAspectMode mode) async {
+    if (_disposed) return;
+    _aspectMode = mode;
+    notifyListeners();
+    await _applyAspectMode(_player, mode);
+  }
+
+  Future<void> cycleAspectMode() => setAspectMode(_aspectMode.next);
+
+  Future<void> _applyAspectMode(Player? activePlayer, LiveTvAspectMode mode) async {
+    if (activePlayer == null || activePlayer.disposed) return;
+    final (panscan, keepAspect, aspectOverride) = switch (mode) {
+      LiveTvAspectMode.fit => ('0', 'yes', '-1'),
+      LiveTvAspectMode.fill => ('1.0', 'yes', '-1'),
+      LiveTvAspectMode.stretch => ('0', 'no', '-1'),
+      LiveTvAspectMode.ratio16x9 => ('0', 'yes', '16:9'),
+      LiveTvAspectMode.ratio4x3 => ('0', 'yes', '4:3'),
+    };
+    try {
+      await activePlayer.setProperty('panscan', panscan);
+      await activePlayer.setProperty('keepaspect', keepAspect);
+      await activePlayer.setProperty('video-aspect-override', aspectOverride);
+    } catch (_) {
+      // Non-mpv backends ignore mpv-specific aspect properties.
+    }
   }
 
   Future<void> selectAudioTrack(AudioTrack track) async {
@@ -527,6 +559,9 @@ class LiveTvPlayerController extends ChangeNotifier {
 
   /// Stop live playback, notify the server to release its tuner, and dispose the [Player].
   Future<void> shutdown() async {
+    final externalHook = onShutdownRequested;
+    onShutdownRequested = null;
+    externalHook?.call();
     _tuneGeneration++;
     _zapDebounceTimer?.cancel();
     _zapDebounceTimer = null;

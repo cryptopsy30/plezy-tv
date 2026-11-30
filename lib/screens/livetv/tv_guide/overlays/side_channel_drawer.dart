@@ -25,6 +25,9 @@ class SideChannelDrawer extends StatefulWidget {
   final bool Function(LiveTvChannel channel) isFavorite;
   final double opacity;
   final bool enableBlur;
+  final Color accentColor;
+  final bool showChannelNumbers;
+  final bool showChannelLogos;
   final ValueChanged<String> onSelectGroup;
   final ValueChanged<LiveTvChannel> onSelectChannel;
   final VoidCallback onClose;
@@ -39,6 +42,9 @@ class SideChannelDrawer extends StatefulWidget {
     required this.isFavorite,
     required this.opacity,
     required this.enableBlur,
+    this.accentColor = LiveTvGuidePalette.accent,
+    this.showChannelNumbers = true,
+    this.showChannelLogos = true,
     required this.onSelectGroup,
     required this.onSelectChannel,
     required this.onClose,
@@ -373,25 +379,27 @@ class _SideChannelDrawerState extends State<SideChannelDrawer> {
               ? const Color(0x28FFFFFF)
               : Colors.transparent,
           border: focused
-              ? const Border.fromBorderSide(BorderSide(color: LiveTvGuidePalette.accent, width: 1.5))
+              ? Border.fromBorderSide(BorderSide(color: widget.accentColor, width: 1.5))
               : const Border(bottom: BorderSide(color: Color(0x18FFFFFF))),
         ),
         child: Row(
           children: [
-            if (channel.number != null && channel.number!.isNotEmpty)
+            if (widget.showChannelNumbers && channel.number != null && channel.number!.isNotEmpty)
               SizedBox(
                 width: 38,
                 child: Text(
                   channel.number!,
                   style: TextStyle(
-                    color: focused || playing ? LiveTvGuidePalette.accent : LiveTvGuidePalette.textSecondary,
+                    color: focused || playing ? widget.accentColor : LiveTvGuidePalette.textSecondary,
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
-            ChannelLogoBadge(channel: channel, width: 36, height: 26),
-            const SizedBox(width: 10),
+            if (widget.showChannelLogos) ...[
+              ChannelLogoBadge(channel: channel, width: 36, height: 26),
+              const SizedBox(width: 10),
+            ],
             Expanded(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
 
 import '../../../../media/ids.dart';
 import '../../../../media/live_tv_support.dart';
@@ -17,8 +18,9 @@ import '../../live_tv_server_iteration.dart';
 
 typedef _FavoriteScope = ({String source, String storeKey, FavoriteChannelPersistenceMode mode});
 
-/// Manages Live TV channels, EPG schedule windows, sidebar groups, favorites,
-/// overlay state machine transitions, and two-step OK preview behavior.
+/// Manages Live TV channels, EPG schedule windows, smart genre & custom groups,
+/// hidden channels, custom ordering, universal search, appearance preferences,
+/// and overlay state machine transitions.
 class LiveTvGuideController extends ChangeNotifier {
   static const String allGroupId = 'all';
   static const String favoritesGroupId = 'favorites';
@@ -27,6 +29,8 @@ class LiveTvGuideController extends ChangeNotifier {
   final LiveTvHistoryStore? _historyStore;
 
   LiveTvOverlayMode _mode = LiveTvOverlayMode.previewGuide;
+  LiveTvOverlayMode _returnMode = LiveTvOverlayMode.fullscreen;
+  List<LiveTvChannel> _rawChannels = const [];
   List<LiveTvChannel> _allChannels = const [];
   List<LiveTvProgram> _programs = const [];
   Map<String, List<LiveTvProgram>> _programsByChannelScope = const {};
@@ -48,6 +52,18 @@ class LiveTvGuideController extends ChangeNotifier {
   double _overlayOpacity = 0.78;
   bool _autoPreviewOnFocus = false;
   bool _enableFrostedBlur = false;
+  LiveTvDefaultView _defaultView = LiveTvDefaultView.previewGuide;
+  LiveTvRowDensity _rowDensity = LiveTvRowDensity.normal;
+  LiveTvAccentPreset _accentPreset = LiveTvAccentPreset.monochrome;
+  bool _showChannelNumbers = true;
+  bool _showChannelLogos = true;
+  bool? _use24HourClock;
+  bool _showClockOverlay = false;
+  bool _showStatsOverlay = false;
+
+  List<LiveTvCustomGroup> _customGroups = const [];
+  Set<String> _hiddenChannelKeys = const {};
+  List<String> _customChannelOrder = const [];
 
   DateTime? _lastBackInFullscreenAt;
   bool _disposed = false;
@@ -58,11 +74,29 @@ class LiveTvGuideController extends ChangeNotifier {
       _overlayOpacity = historyStore.overlayOpacity;
       _autoPreviewOnFocus = historyStore.autoPreviewOnFocus;
       _enableFrostedBlur = historyStore.enableFrostedBlur;
+      _defaultView = historyStore.defaultView;
+      _mode = _defaultView.toOverlayMode();
+      _rowDensity = historyStore.rowDensity;
+      _accentPreset = historyStore.accentPreset;
+      _showChannelNumbers = historyStore.showChannelNumbers;
+      _showChannelLogos = historyStore.showChannelLogos;
+      _use24HourClock = historyStore.use24HourClock;
+      _showClockOverlay = historyStore.showClockOverlay;
+      _showStatsOverlay = historyStore.showStatsOverlay;
+      _customGroups = List<LiveTvCustomGroup>.of(historyStore.customGroups);
+      _hiddenChannelKeys = Set<String>.of(historyStore.hiddenChannelScopeKeys);
+      _customChannelOrder = List<String>.of(historyStore.customChannelOrder);
     }
   }
 
   LiveTvOverlayMode get mode => _mode;
+
+  /// Visible channels after applying custom ordering and hidden-channel filters.
   List<LiveTvChannel> get allChannels => _allChannels;
+
+  /// Every loaded channel (including hidden channels) in custom order, for management UI.
+  List<LiveTvChannel> get allChannelsIncludingHidden => _applyCustomOrder(_rawChannels);
+
   List<LiveTvProgram> get programs => _programs;
   String get selectedGroupId => _selectedGroupId;
   bool get isLoadingChannels => _isLoadingChannels;
@@ -74,6 +108,17 @@ class LiveTvGuideController extends ChangeNotifier {
   bool get autoPreviewOnFocus => _autoPreviewOnFocus;
   bool get enableFrostedBlur => _enableFrostedBlur && !DevicePerformance.isLowEndHardware;
   bool get rawBlurPreference => _enableFrostedBlur;
+  LiveTvDefaultView get defaultView => _defaultView;
+  LiveTvRowDensity get rowDensity => _rowDensity;
+  LiveTvAccentPreset get accentPreset => _accentPreset;
+  Color get accentColor => _accentPreset.color;
+  bool get showChannelNumbers => _showChannelNumbers;
+  bool get showChannelLogos => _showChannelLogos;
+  bool? get use24HourClock => _use24HourClock;
+  bool get showClockOverlay => _showClockOverlay;
+  bool get showStatsOverlay => _showStatsOverlay;
+  List<LiveTvCustomGroup> get customGroups => List<LiveTvCustomGroup>.unmodifiable(_customGroups);
+  Set<String> get hiddenChannelScopeKeys => Set<String>.unmodifiable(_hiddenChannelKeys);
 
   /// Seed channels & programs directly for unit/widget tests.
   @visibleForTesting
@@ -82,9 +127,10 @@ class LiveTvGuideController extends ChangeNotifier {
     List<LiveTvProgram> programs = const [],
     List<FavoriteChannel> favorites = const [],
   }) {
-    _allChannels = List<LiveTvChannel>.unmodifiable(channels);
+    _rawChannels = List<LiveTvChannel>.unmodifiable(channels);
+    _rebuildVisibleChannels();
     _programs = List<LiveTvProgram>.unmodifiable(programs);
-    _programsByChannelScope = _indexPrograms(_programs, _allChannels);
+    _programsByChannelScope = _indexPrograms(_programs, _rawChannels);
     _favoriteChannels = List<FavoriteChannel>.unmodifiable(favorites);
     _favoriteKeys = favorites.map((f) => f.stableKey).toSet();
     _isLoadingChannels = false;
@@ -122,14 +168,43 @@ class LiveTvGuideController extends ChangeNotifier {
     setMode(_mode == LiveTvOverlayMode.bottomInfoBar ? LiveTvOverlayMode.fullscreen : LiveTvOverlayMode.bottomInfoBar);
   }
 
-  void openQuickSettings() => setMode(LiveTvOverlayMode.quickSettings);
+  void openQuickSettings() {
+    if (_mode != LiveTvOverlayMode.quickSettings &&
+        _mode != LiveTvOverlayMode.groupManager &&
+        _mode != LiveTvOverlayMode.remoteSettings) {
+      _returnMode = _mode;
+    }
+    setMode(LiveTvOverlayMode.quickSettings);
+  }
+
+  void openSearch() {
+    if (_mode != LiveTvOverlayMode.search) {
+      _returnMode = _mode;
+    }
+    setMode(LiveTvOverlayMode.search);
+  }
+
+  void openGroupManager() => setMode(LiveTvOverlayMode.groupManager);
+
+  void openRemoteSettings() => setMode(LiveTvOverlayMode.remoteSettings);
 
   /// Handle hardware/remote Back button cleanly without accidentally killing the app.
   ///
   /// Returns `true` when the Back press should exit the Live TV shell back to Plezy Home.
   bool handleBackPressed({DateTime? now}) {
     switch (_mode) {
+      case LiveTvOverlayMode.groupManager:
+      case LiveTvOverlayMode.remoteSettings:
+        _mode = LiveTvOverlayMode.quickSettings;
+        notifyListeners();
+        return false;
+      case LiveTvOverlayMode.search:
       case LiveTvOverlayMode.quickSettings:
+        _mode = _returnMode == LiveTvOverlayMode.previewGuide
+            ? LiveTvOverlayMode.previewGuide
+            : LiveTvOverlayMode.fullscreen;
+        notifyListeners();
+        return false;
       case LiveTvOverlayMode.bottomInfoBar:
       case LiveTvOverlayMode.sideChannelList:
       case LiveTvOverlayMode.transparentEpg:
@@ -187,12 +262,181 @@ class LiveTvGuideController extends ChangeNotifier {
     await _historyStore?.setEnableFrostedBlur(value);
   }
 
-  /// Build sidebar groups dynamically from channels, favorites, recent history, and connected servers.
+  Future<void> setDefaultView(LiveTvDefaultView view) async {
+    _defaultView = view;
+    notifyListeners();
+    await _historyStore?.setDefaultView(view);
+  }
+
+  Future<void> setRowDensity(LiveTvRowDensity density) async {
+    _rowDensity = density;
+    notifyListeners();
+    await _historyStore?.setRowDensity(density);
+  }
+
+  Future<void> setAccentPreset(LiveTvAccentPreset preset) async {
+    _accentPreset = preset;
+    notifyListeners();
+    await _historyStore?.setAccentPreset(preset);
+  }
+
+  Future<void> setShowChannelNumbers(bool show) async {
+    _showChannelNumbers = show;
+    notifyListeners();
+    await _historyStore?.setShowChannelNumbers(show);
+  }
+
+  Future<void> setShowChannelLogos(bool show) async {
+    _showChannelLogos = show;
+    notifyListeners();
+    await _historyStore?.setShowChannelLogos(show);
+  }
+
+  Future<void> setUse24HourClock(bool? use24h) async {
+    _use24HourClock = use24h;
+    notifyListeners();
+    await _historyStore?.setUse24HourClock(use24h);
+  }
+
+  Future<void> setShowClockOverlay(bool show) async {
+    _showClockOverlay = show;
+    notifyListeners();
+    await _historyStore?.setShowClockOverlay(show);
+  }
+
+  Future<void> setShowStatsOverlay(bool show) async {
+    _showStatsOverlay = show;
+    notifyListeners();
+    await _historyStore?.setShowStatsOverlay(show);
+  }
+
+  // --- Custom Local Groups, Channel Hiding & Reordering ---
+
+  Future<LiveTvCustomGroup> createCustomGroup(String name) async {
+    final trimmed = name.trim();
+    final id = 'grp_${DateTime.now().microsecondsSinceEpoch}';
+    final group = LiveTvCustomGroup(id: id, name: trimmed.isEmpty ? id : trimmed);
+    _customGroups = [..._customGroups, group];
+    notifyListeners();
+    await _historyStore?.setCustomGroups(_customGroups);
+    return group;
+  }
+
+  Future<void> renameCustomGroup(String groupId, String newName) async {
+    final trimmed = newName.trim();
+    if (trimmed.isEmpty) return;
+    _customGroups = [
+      for (final g in _customGroups)
+        if (g.id == groupId || g.groupId == groupId) g.copyWith(name: trimmed) else g,
+    ];
+    notifyListeners();
+    await _historyStore?.setCustomGroups(_customGroups);
+  }
+
+  Future<void> deleteCustomGroup(String groupId) async {
+    _customGroups = _customGroups.where((g) => g.id != groupId && g.groupId != groupId).toList(growable: false);
+    if (_selectedGroupId == groupId || _selectedGroupId == 'custom:$groupId') {
+      _selectedGroupId = allGroupId;
+    }
+    notifyListeners();
+    await _historyStore?.setCustomGroups(_customGroups);
+  }
+
+  Future<void> toggleChannelInCustomGroup(String groupId, LiveTvChannel channel) async {
+    final scopeKey = liveTvChannelScopeKey(channel);
+    _customGroups = [
+      for (final g in _customGroups)
+        if (g.id == groupId || g.groupId == groupId)
+          g.copyWith(
+            channelScopeKeys: g.channelScopeKeys.contains(scopeKey)
+                ? g.channelScopeKeys.where((k) => k != scopeKey).toList(growable: false)
+                : [...g.channelScopeKeys, scopeKey],
+          )
+        else
+          g,
+    ];
+    notifyListeners();
+    await _historyStore?.setCustomGroups(_customGroups);
+  }
+
+  Future<void> moveCustomGroup(int oldIndex, int newIndex) async {
+    if (oldIndex < 0 || oldIndex >= _customGroups.length || newIndex < 0 || newIndex >= _customGroups.length) {
+      return;
+    }
+    final next = List<LiveTvCustomGroup>.of(_customGroups);
+    final moved = next.removeAt(oldIndex);
+    next.insert(newIndex, moved);
+    _customGroups = next;
+    notifyListeners();
+    await _historyStore?.setCustomGroups(_customGroups);
+  }
+
+  bool isChannelHidden(LiveTvChannel channel) => _hiddenChannelKeys.contains(liveTvChannelScopeKey(channel));
+
+  Future<void> toggleChannelHidden(LiveTvChannel channel) async {
+    final scopeKey = liveTvChannelScopeKey(channel);
+    final next = Set<String>.of(_hiddenChannelKeys);
+    if (!next.remove(scopeKey)) {
+      next.add(scopeKey);
+    }
+    _hiddenChannelKeys = next;
+    _rebuildVisibleChannels();
+    notifyListeners();
+    await _historyStore?.setHiddenChannelScopeKeys(_hiddenChannelKeys);
+  }
+
+  Future<void> moveChannel(int oldIndex, int newIndex) async {
+    final ordered = allChannelsIncludingHidden;
+    if (oldIndex < 0 || oldIndex >= ordered.length || newIndex < 0 || newIndex >= ordered.length) return;
+    final keys = ordered.map(liveTvChannelScopeKey).toList();
+    final moved = keys.removeAt(oldIndex);
+    keys.insert(newIndex, moved);
+    _customChannelOrder = keys;
+    _rebuildVisibleChannels();
+    notifyListeners();
+    await _historyStore?.setCustomChannelOrder(_customChannelOrder);
+  }
+
+  Future<void> resetChannelOrder() async {
+    _customChannelOrder = const [];
+    _rebuildVisibleChannels();
+    notifyListeners();
+    await _historyStore?.setCustomChannelOrder(_customChannelOrder);
+  }
+
+  List<LiveTvChannel> _applyCustomOrder(List<LiveTvChannel> source) {
+    if (_customChannelOrder.isEmpty) return source;
+    final rank = <String, int>{};
+    for (var i = 0; i < _customChannelOrder.length; i++) {
+      rank[_customChannelOrder[i]] = i;
+    }
+    final sorted = List<LiveTvChannel>.of(source);
+    sorted.sort((a, b) {
+      final aRank = rank[liveTvChannelScopeKey(a)];
+      final bRank = rank[liveTvChannelScopeKey(b)];
+      if (aRank != null && bRank != null) return aRank.compareTo(bRank);
+      if (aRank != null) return -1;
+      if (bRank != null) return 1;
+      return 0;
+    });
+    return sorted;
+  }
+
+  void _rebuildVisibleChannels() {
+    final ordered = _applyCustomOrder(_rawChannels);
+    _allChannels = ordered
+        .where((ch) => !_hiddenChannelKeys.contains(liveTvChannelScopeKey(ch)))
+        .toList(growable: false);
+  }
+
+  /// Build sidebar groups dynamically from channels, favorites, recents, smart EPG genres,
+  /// user-created custom groups, and connected servers.
   List<LiveTvGuideGroup> buildGroups({
     required String allLabel,
     required String favoritesLabel,
     required String recentLabel,
     required List<String> recentScopeKeys,
+    Map<LiveTvSmartGenre, String> smartGenreLabels = const {},
   }) {
     final favoriteCount = _allChannels.where(isFavorite).length;
     final channelKeys = _allChannels.map(liveTvChannelScopeKey).toSet();
@@ -218,6 +462,35 @@ class LiveTvGuideController extends ChangeNotifier {
         channelCount: recentCount,
       ),
     ];
+
+    // User-created custom local groups appear prominently right after Recent.
+    for (final custom in _customGroups) {
+      final count = custom.channelScopeKeys.where(channelKeys.contains).length;
+      groups.add(
+        LiveTvGuideGroup(
+          id: custom.groupId,
+          label: custom.name,
+          kind: LiveTvGuideGroupKind.custom,
+          channelCount: count,
+        ),
+      );
+    }
+
+    // Dynamic smart EPG genre groups inferred from currently airing programs.
+    final now = DateTime.now();
+    for (final genre in LiveTvSmartGenre.values) {
+      final count = _channelsMatchingSmartGenre(genre, at: now).length;
+      if (count == 0) continue;
+      groups.add(
+        LiveTvGuideGroup(
+          id: genre.groupId,
+          label: smartGenreLabels[genre] ?? genre.name,
+          kind: LiveTvGuideGroupKind.genre,
+          smartGenre: genre,
+          channelCount: count,
+        ),
+      );
+    }
 
     // Add per-source/server groups when multiple Live TV servers or DVRs exist.
     final serverCounts = <String, ({String label, String? serverId, String? dvrKey, int count})>{};
@@ -252,7 +525,18 @@ class LiveTvGuideController extends ChangeNotifier {
     return groups;
   }
 
-  /// Channels filtered by the active [_selectedGroupId].
+  List<LiveTvChannel> _channelsMatchingSmartGenre(LiveTvSmartGenre genre, {DateTime? at}) {
+    final matched = <LiveTvChannel>[];
+    for (final ch in _allChannels) {
+      final current = currentProgramFor(ch, at: at);
+      if (current != null && genre.matchesProgram(current)) {
+        matched.add(ch);
+      }
+    }
+    return matched;
+  }
+
+  /// Channels filtered by [groupId].
   List<LiveTvChannel> channelsForGroup(String groupId, {required List<String> recentScopeKeys}) {
     if (groupId == allGroupId) return _allChannels;
     if (groupId == favoritesGroupId) {
@@ -261,6 +545,19 @@ class LiveTvGuideController extends ChangeNotifier {
     if (groupId == recentGroupId) {
       final byKey = {for (final ch in _allChannels) liveTvChannelScopeKey(ch): ch};
       return [for (final scopeKey in recentScopeKeys) ?byKey[scopeKey]];
+    }
+    if (groupId.startsWith('custom:')) {
+      final id = groupId.substring('custom:'.length);
+      final group = _customGroups.where((g) => g.id == id).firstOrNull;
+      if (group == null) return const [];
+      final allowed = group.channelScopeKeys.toSet();
+      return _allChannels.where((ch) => allowed.contains(liveTvChannelScopeKey(ch))).toList(growable: false);
+    }
+    if (groupId.startsWith('genre:')) {
+      final name = groupId.substring('genre:'.length);
+      final genre = LiveTvSmartGenre.values.where((g) => g.name == name).firstOrNull;
+      if (genre == null) return const [];
+      return _channelsMatchingSmartGenre(genre);
     }
     if (groupId.startsWith('server:')) {
       final parts = groupId.split(':');
@@ -273,7 +570,53 @@ class LiveTvGuideController extends ChangeNotifier {
     return _allChannels;
   }
 
-  /// Resolve the initial channel to preview upon entering Live TV (last watched or first channel).
+  /// Universal search across channel numbers, names, and airing/upcoming EPG programs.
+  List<LiveTvSearchHit> searchGuide(String query, {DateTime? now}) {
+    final trimmed = query.trim().toLowerCase();
+    if (trimmed.isEmpty) return const [];
+
+    final currentEpoch = (now ?? DateTime.now()).millisecondsSinceEpoch ~/ 1000;
+    final results = <LiveTvSearchHit>[];
+    final seenChannels = <String>{};
+
+    // 1. Direct channel name/number matches first (instant tune).
+    for (final ch in _allChannels) {
+      final matchesNumber = (ch.number ?? '').toLowerCase().contains(trimmed);
+      final matchesName =
+          ch.displayName.toLowerCase().contains(trimmed) || (ch.callSign ?? '').toLowerCase().contains(trimmed);
+      if (matchesNumber || matchesName) {
+        seenChannels.add(liveTvChannelScopeKey(ch));
+        results.add(
+          LiveTvSearchHit(
+            channel: ch,
+            program: currentProgramFor(ch, at: now),
+            isLiveMatch: true,
+          ),
+        );
+      }
+    }
+
+    // 2. Program title, series title, genre, and summary matches across the EPG window.
+    for (final ch in _allChannels) {
+      final scopeKey = liveTvChannelScopeKey(ch);
+      for (final program in programsForChannel(ch)) {
+        final end = program.endsAt;
+        if (end != null && end <= currentEpoch) continue;
+        final haystack = '${program.displayTitle} ${program.summary ?? ''} ${program.genres.join(' ')}'.toLowerCase();
+        if (!haystack.contains(trimmed)) continue;
+
+        final start = program.beginsAt;
+        final isLive = start != null && end != null && start <= currentEpoch && currentEpoch < end;
+        if (isLive && seenChannels.contains(scopeKey)) continue;
+        results.add(LiveTvSearchHit(channel: ch, program: program, isLiveMatch: isLive));
+        if (results.length >= 60) return results;
+      }
+    }
+
+    return results;
+  }
+
+  /// Resolve the initial channel to preview/tune upon entering Live TV (last watched or first channel).
   LiveTvChannel? resolveInitialPreviewChannel() {
     if (_allChannels.isEmpty) return null;
     final lastKey = _historyStore?.lastChannelScopeKey;
@@ -336,6 +679,15 @@ class LiveTvGuideController extends ChangeNotifier {
     await loadPrograms(multiServer);
   }
 
+  Future<void> jumpToProgramTime(DateTime startTime, MultiServerProvider multiServer) async {
+    final aligned = DateTime(startTime.year, startTime.month, startTime.day, startTime.hour);
+    _gridStart = aligned.subtract(const Duration(minutes: 30));
+    _gridEnd = _gridStart.add(const Duration(hours: 6));
+    _mode = LiveTvOverlayMode.previewGuide;
+    notifyListeners();
+    await loadPrograms(multiServer);
+  }
+
   Future<void> jumpToNow(MultiServerProvider multiServer) async {
     _initTimeRange();
     notifyListeners();
@@ -346,6 +698,11 @@ class LiveTvGuideController extends ChangeNotifier {
   Future<void> loadAll(MultiServerProvider multiServer) async {
     await loadChannels(multiServer);
     if (_disposed) return;
+    if (_allChannels.isEmpty && _mode != LiveTvOverlayMode.previewGuide) {
+      // Fall back to Preview Guide when no channels are available so Exit/Reload stay accessible.
+      _mode = LiveTvOverlayMode.previewGuide;
+      notifyListeners();
+    }
     await Future.wait([loadFavorites(multiServer), loadPrograms(multiServer)]);
   }
 
@@ -357,6 +714,7 @@ class LiveTvGuideController extends ChangeNotifier {
 
     final liveTvServers = multiServer.liveTvServers;
     if (liveTvServers.isEmpty) {
+      _rawChannels = const [];
       _allChannels = const [];
       _isLoadingChannels = false;
       _loadError = 'noDvr';
@@ -414,7 +772,8 @@ class LiveTvGuideController extends ChangeNotifier {
       return aNum.compareTo(bNum);
     });
 
-    _allChannels = channels;
+    _rawChannels = channels;
+    _rebuildVisibleChannels();
     _favoriteScopeByLiveServer
       ..clear()
       ..addAll(scopeByServer);
@@ -513,7 +872,7 @@ class LiveTvGuideController extends ChangeNotifier {
 
     if (_disposed) return;
     _programs = fetched;
-    _programsByChannelScope = _indexPrograms(fetched, _allChannels);
+    _programsByChannelScope = _indexPrograms(fetched, _rawChannels);
     _isLoadingPrograms = false;
     notifyListeners();
   }

@@ -8,6 +8,7 @@ import '../../../../models/livetv_channel.dart';
 import '../../../../models/livetv_guide/live_tv_guide_models.dart';
 import '../../../../models/livetv_program.dart';
 import '../../../../widgets/app_icon.dart';
+import '../../../../widgets/clickable_cursor.dart';
 import '../../../../widgets/system_clock.dart';
 import '../widgets/channel_logo_badge.dart';
 import '../widgets/epg_grid_view.dart';
@@ -26,11 +27,18 @@ class TransparentEpgOverlay extends StatefulWidget {
   final bool isLoadingPrograms;
   final double opacity;
   final bool enableBlur;
+  final LiveTvRowDensity rowDensity;
+  final Color accentColor;
+  final bool showChannelNumbers;
+  final bool showChannelLogos;
+  final bool? use24HourClock;
   final ValueChanged<LiveTvChannel> onSelectChannel;
   final ValueChanged<LiveTvChannel> onToggleFavorite;
   final VoidCallback onOpenSideChannelList;
   final VoidCallback onOpenPreviewGuide;
   final VoidCallback onOpenQuickSettings;
+  final VoidCallback? onOpenSearch;
+  final VoidCallback? onEnterPip;
   final VoidCallback onExitLiveTv;
   final ValueChanged<int> onShiftTimeHours;
   final VoidCallback onJumpToNow;
@@ -46,11 +54,18 @@ class TransparentEpgOverlay extends StatefulWidget {
     required this.isLoadingPrograms,
     required this.opacity,
     required this.enableBlur,
+    this.rowDensity = LiveTvRowDensity.normal,
+    this.accentColor = LiveTvGuidePalette.accent,
+    this.showChannelNumbers = true,
+    this.showChannelLogos = true,
+    this.use24HourClock,
     required this.onSelectChannel,
     required this.onToggleFavorite,
     required this.onOpenSideChannelList,
     required this.onOpenPreviewGuide,
     required this.onOpenQuickSettings,
+    this.onOpenSearch,
+    this.onEnterPip,
     required this.onExitLiveTv,
     required this.onShiftTimeHours,
     required this.onJumpToNow,
@@ -148,6 +163,22 @@ class _TransparentEpgOverlayState extends State<TransparentEpgOverlay> {
                     ),
                   ),
                   const SizedBox(width: 12),
+                  if (widget.onOpenSearch != null) ...[
+                    _HeaderActionButton(
+                      icon: Symbols.search_rounded,
+                      tooltip: t.liveTvGuide.searchGuide,
+                      onTap: widget.onOpenSearch!,
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  if (widget.onEnterPip != null) ...[
+                    _HeaderActionButton(
+                      icon: Symbols.picture_in_picture_alt_rounded,
+                      tooltip: t.liveTvGuide.pictureInPicture,
+                      onTap: widget.onEnterPip!,
+                    ),
+                    const SizedBox(width: 8),
+                  ],
                   _HeaderActionButton(
                     icon: Symbols.featured_video_rounded,
                     tooltip: t.liveTvGuide.previewGuide,
@@ -205,6 +236,11 @@ class _TransparentEpgOverlayState extends State<TransparentEpgOverlay> {
                 gridEnd: widget.gridEnd,
                 isLoadingPrograms: widget.isLoadingPrograms,
                 transparentCells: true,
+                rowDensity: widget.rowDensity,
+                accentColor: widget.accentColor,
+                showChannelNumbers: widget.showChannelNumbers,
+                showChannelLogos: widget.showChannelLogos,
+                use24HourClock: widget.use24HourClock,
                 onSelectChannel: widget.onSelectChannel,
                 onLongPressChannel: widget.onToggleFavorite,
                 onFocusChanged: (ch, prog) {
@@ -244,14 +280,19 @@ class _HeaderActionButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return Tooltip(
       message: tooltip,
-      child: GestureDetector(
-        onTap: onTap,
-        child: Container(
-          width: 34,
-          height: 34,
-          decoration: const BoxDecoration(color: Color(0x28FFFFFF), borderRadius: BorderRadius.all(Radius.circular(8))),
-          alignment: Alignment.center,
-          child: AppIcon(icon, size: 18, color: LiveTvGuidePalette.textPrimary),
+      child: ClickableCursor(
+        child: GestureDetector(
+          onTap: onTap,
+          child: Container(
+            width: 34,
+            height: 34,
+            decoration: const BoxDecoration(
+              color: Color(0x28FFFFFF),
+              borderRadius: BorderRadius.all(Radius.circular(8)),
+            ),
+            alignment: Alignment.center,
+            child: AppIcon(icon, size: 18, color: LiveTvGuidePalette.textPrimary),
+          ),
         ),
       ),
     );

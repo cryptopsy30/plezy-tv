@@ -13,13 +13,22 @@ import '../../../models/livetv_guide/live_tv_guide_models.dart';
 import '../../../mpv/mpv.dart';
 import '../../../providers/multi_server_provider.dart';
 import '../../../services/livetv/live_tv_history_store.dart';
+import '../../../services/livetv/live_tv_pip_controller.dart';
+import '../../../services/livetv/live_tv_remote_mapper.dart';
+import '../../../services/sleep_timer_service.dart';
 import '../../../utils/platform_detector.dart';
 import '../../../utils/snackbar_helper.dart';
+import '../../../widgets/system_clock.dart';
+import '../../../widgets/video_controls/widgets/performance_overlay/performance_overlay.dart';
+import '../../../widgets/video_controls/widgets/sleep_timer_content.dart';
 import 'controllers/live_tv_guide_controller.dart';
 import 'controllers/live_tv_player_controller.dart';
 import 'overlays/bottom_info_bar.dart';
+import 'overlays/group_manager_overlay.dart';
+import 'overlays/live_tv_search_overlay.dart';
 import 'overlays/preview_guide_overlay.dart';
 import 'overlays/quick_settings_drawer.dart';
+import 'overlays/remote_settings_overlay.dart';
 import 'overlays/side_channel_drawer.dart';
 import 'overlays/transparent_epg_overlay.dart';
 import 'overlays/zap_banner_overlay.dart';
@@ -28,13 +37,26 @@ import 'overlays/zap_banner_overlay.dart';
 ///
 /// Keeps a single hardware-accelerated [Video] widget mounted across every overlay state
 /// transition (Preview Guide ↔ Full-Screen ↔ Transparent EPG ↔ Side Channel List ↔
-/// Bottom Info Bar ↔ Quick Settings) using native `setVideoRect` on both Android and Windows.
+/// Bottom Info Bar ↔ Quick Settings ↔ Search ↔ Group Manager ↔ Remote Settings)
+/// using native `setVideoRect` on both Android and Windows.
 class LiveTvGuideShell extends StatefulWidget {
   final LiveTvGuideController? guideController;
   final LiveTvPlayerController? playerController;
+  final LiveTvRemoteMapper? remoteMapper;
+
+  /// When true, this shell adopts ownership of provided [guideController] and
+  /// [playerController] (used when expanding back out of in-app PiP).
+  final bool adoptProvidedControllers;
   final bool autoLoad;
 
-  const LiveTvGuideShell({super.key, this.guideController, this.playerController, this.autoLoad = true});
+  const LiveTvGuideShell({
+    super.key,
+    this.guideController,
+    this.playerController,
+    this.remoteMapper,
+    this.adoptProvidedControllers = false,
+    this.autoLoad = true,
+  });
 
   @override
   State<LiveTvGuideShell> createState() => _LiveTvGuideShellState();
@@ -44,13 +66,17 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
   final GlobalKey _videoKey = GlobalKey(debugLabel: 'persistent_live_tv_video');
   final FocusNode _fullscreenFocusNode = FocusNode(debugLabel: 'live_tv_fullscreen');
   final DpadSelectLongPressController _selectLongPress = DpadSelectLongPressController();
+  final SleepTimerService _sleepTimer = SleepTimerService();
 
   late LiveTvGuideController _guide;
   late LiveTvPlayerController _player;
+  late LiveTvRemoteMapper _remoteMapper;
   bool _ownsGuide = false;
   bool _ownsPlayer = false;
+  bool _ownsMapper = false;
   bool _initialized = false;
   bool _sidebarExpanded = false;
+  bool _handedOffToPip = false;
   Timer? _autoPreviewTimer;
   Timer? _epgRefreshTimer;
   int _lastShownErrorSeq = 0;
@@ -60,12 +86,22 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _sleepTimer.bindPlayback(owner: this, onComplete: () => unawaited(_exitLiveTv()));
+    _sleepTimer.addListener(_onSleepTimerChanged);
+
     if (widget.guideController != null && widget.playerController != null) {
       _guide = widget.guideController!;
       _player = widget.playerController!;
+      _ownsGuide = widget.adoptProvidedControllers;
+      _ownsPlayer = widget.adoptProvidedControllers;
+      _remoteMapper = widget.remoteMapper ?? LiveTvRemoteMapper();
+      _ownsMapper = widget.remoteMapper == null;
       _guide.addListener(_onStateChanged);
       _player.addListener(_onStateChanged);
       _initialized = true;
+      if (widget.adoptProvidedControllers && widget.remoteMapper == null) {
+        unawaited(_loadRemoteMapperFromStore());
+      }
       if (widget.autoLoad) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) unawaited(_bootstrapDataAndPreview());
@@ -76,13 +112,25 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
     }
   }
 
+  Future<void> _loadRemoteMapperFromStore() async {
+    final store = await LiveTvHistoryStore.load();
+    if (!mounted) return;
+    final replacement = LiveTvRemoteMapper(historyStore: store);
+    if (_ownsMapper) _remoteMapper.dispose();
+    _remoteMapper = replacement;
+    _ownsMapper = true;
+    setState(() {});
+  }
+
   Future<void> _initOwnedControllers() async {
     final store = await LiveTvHistoryStore.load();
     if (!mounted) return;
     _guide = widget.guideController ?? LiveTvGuideController(historyStore: store);
-    _ownsGuide = widget.guideController == null;
+    _ownsGuide = widget.guideController == null || widget.adoptProvidedControllers;
     _player = widget.playerController ?? LiveTvPlayerController(historyStore: store);
-    _ownsPlayer = widget.playerController == null;
+    _ownsPlayer = widget.playerController == null || widget.adoptProvidedControllers;
+    _remoteMapper = widget.remoteMapper ?? LiveTvRemoteMapper(historyStore: store);
+    _ownsMapper = widget.remoteMapper == null;
     _guide.addListener(_onStateChanged);
     _player.addListener(_onStateChanged);
     setState(() => _initialized = true);
@@ -110,6 +158,10 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
     }
   }
 
+  void _onSleepTimerChanged() {
+    if (mounted) setState(() {});
+  }
+
   void _onStateChanged() {
     if (!mounted) return;
     if (_player.errorSequence > _lastShownErrorSeq && _player.errorKey != null) {
@@ -134,6 +186,8 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _sleepTimer.removeListener(_onSleepTimerChanged);
+    _sleepTimer.unbindPlayback(this);
     _autoPreviewTimer?.cancel();
     _epgRefreshTimer?.cancel();
     _selectLongPress.dispose();
@@ -141,8 +195,12 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
     if (_initialized) {
       _guide.removeListener(_onStateChanged);
       _player.removeListener(_onStateChanged);
-      if (_ownsPlayer) _player.dispose();
-      if (_ownsGuide) _guide.dispose();
+      if (_ownsMapper) _remoteMapper.dispose();
+      // Never shut down or dispose controllers handed off to in-app PiP!
+      if (!_handedOffToPip) {
+        if (_ownsPlayer) _player.dispose();
+        if (_ownsGuide) _guide.dispose();
+      }
     }
     super.dispose();
   }
@@ -150,12 +208,60 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
   Future<void> _exitLiveTv() async {
     if (_exiting) return;
     _exiting = true;
-    if (_initialized && _ownsPlayer) {
+    if (_initialized && _ownsPlayer && !_handedOffToPip) {
       await _player.shutdown();
     }
     if (mounted) {
       Navigator.of(context).pop(true);
     }
+  }
+
+  void _enterPip() {
+    if (!_initialized || _exiting || _player.player == null) return;
+    _exiting = true;
+    _handedOffToPip = true;
+    LiveTvPipController.instance.enterPip(playerController: _player, guideController: _guide);
+    if (mounted) {
+      Navigator.of(context).pop(false);
+    }
+  }
+
+  Future<void> _openSleepTimerDialog() async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => Dialog(
+        backgroundColor: LiveTvGuidePalette.surface,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460, maxHeight: 420),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        t.videoSettings.sleepTimer,
+                        style: const TextStyle(
+                          color: LiveTvGuidePalette.textPrimary,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(t.common.close)),
+                  ],
+                ),
+                Flexible(
+                  child: SleepTimerContent(sleepTimer: _sleepTimer, onCancel: () => Navigator.of(dialogContext).pop()),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   void _handleBack() {
@@ -211,8 +317,100 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
     _guide.enterFullscreen();
   }
 
+  void _handleSearchHitSelected(LiveTvSearchHit hit) {
+    if (hit.isLiveMatch) {
+      _handleTuneAndFullscreen(hit.channel);
+      return;
+    }
+    final start = hit.program?.startTime;
+    final multiServer = context.read<MultiServerProvider?>();
+    if (start != null && multiServer != null) {
+      unawaited(_guide.jumpToProgramTime(start, multiServer));
+    } else {
+      _guide.enterPreviewGuide();
+    }
+  }
+
   List<LiveTvChannel> get _activeChannels =>
       _guide.channelsForGroup(_guide.selectedGroupId, recentScopeKeys: _player.recentScopeKeys);
+
+  Map<LiveTvSmartGenre, String> get _smartGenreLabels => {
+    LiveTvSmartGenre.sports: t.liveTvGuide.genreSports,
+    LiveTvSmartGenre.news: t.liveTvGuide.genreNews,
+    LiveTvSmartGenre.movies: t.liveTvGuide.genreMovies,
+    LiveTvSmartGenre.kids: t.liveTvGuide.genreKids,
+    LiveTvSmartGenre.entertainment: t.liveTvGuide.genreEntertainment,
+  };
+
+  bool _dispatchRemoteAction(LiveTvRemoteAction action, {required bool isRepeat}) {
+    final multiServer = context.read<MultiServerProvider?>();
+    final channels = _activeChannels.isNotEmpty ? _activeChannels : _guide.allChannels;
+
+    switch (action) {
+      case LiveTvRemoteAction.zapUp:
+        _player.zapByDelta(-1, channels: channels, multiServer: multiServer);
+        return true;
+      case LiveTvRemoteAction.zapDown:
+        _player.zapByDelta(1, channels: channels, multiServer: multiServer);
+        return true;
+      case LiveTvRemoteAction.openSideChannelList:
+        if (isRepeat) return false;
+        _guide.openSideChannelList();
+        return true;
+      case LiveTvRemoteAction.previousChannel:
+        if (isRepeat) return false;
+        if (_player.previousChannel != null) {
+          unawaited(_player.switchToPreviousChannel(multiServer: multiServer));
+        } else {
+          _guide.toggleBottomInfoBar();
+        }
+        return true;
+      case LiveTvRemoteAction.toggleTransparentEpg:
+        if (isRepeat) return false;
+        _guide.toggleTransparentEpg();
+        return true;
+      case LiveTvRemoteAction.openPreviewGuide:
+        if (isRepeat) return false;
+        _guide.enterPreviewGuide();
+        return true;
+      case LiveTvRemoteAction.toggleBottomInfo:
+        if (isRepeat) return false;
+        _guide.toggleBottomInfoBar();
+        return true;
+      case LiveTvRemoteAction.openQuickSettings:
+        if (isRepeat) return false;
+        _guide.openQuickSettings();
+        return true;
+      case LiveTvRemoteAction.openSearch:
+        if (isRepeat) return false;
+        _guide.openSearch();
+        return true;
+      case LiveTvRemoteAction.enterPip:
+        if (isRepeat) return false;
+        _enterPip();
+        return true;
+      case LiveTvRemoteAction.cycleAspectRatio:
+        if (isRepeat) return false;
+        unawaited(_player.cycleAspectMode());
+        return true;
+      case LiveTvRemoteAction.toggleClockOverlay:
+        if (isRepeat) return false;
+        unawaited(_guide.setShowClockOverlay(!_guide.showClockOverlay));
+        return true;
+      case LiveTvRemoteAction.toggleStatsOverlay:
+        if (isRepeat) return false;
+        unawaited(_guide.setShowStatsOverlay(!_guide.showStatsOverlay));
+        return true;
+      case LiveTvRemoteAction.pausePlay:
+        if (isRepeat) return false;
+        unawaited(_player.togglePlayPause());
+        return true;
+      case LiveTvRemoteAction.toggleMute:
+        if (isRepeat) return false;
+        unawaited(_player.toggleMute());
+        return true;
+    }
+  }
 
   KeyEventResult _handleFullscreenKey(FocusNode _, KeyEvent event) {
     final key = event.logicalKey;
@@ -233,67 +431,12 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
       return KeyEventResult.handled;
     }
 
-    final multiServer = context.read<MultiServerProvider?>();
-    final channels = _activeChannels.isNotEmpty ? _activeChannels : _guide.allChannels;
-
-    // Up / Down: debounced channel zapping with instant OSD banner.
-    if (key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.channelUp) {
-      _player.zapByDelta(-1, channels: channels, multiServer: multiServer);
-      return KeyEventResult.handled;
-    }
-    if (key == LogicalKeyboardKey.arrowDown || key == LogicalKeyboardKey.channelDown) {
-      _player.zapByDelta(1, channels: channels, multiServer: multiServer);
+    final mapped = _remoteMapper.resolveAction(LiveTvKeyContext.fullscreen, key);
+    if (mapped != null && _dispatchRemoteAction(mapped, isRepeat: event is KeyRepeatEvent)) {
       return KeyEventResult.handled;
     }
 
-    // Left: slide-out translucent side channel list.
-    if (key == LogicalKeyboardKey.arrowLeft && event is KeyDownEvent) {
-      _guide.openSideChannelList();
-      return KeyEventResult.handled;
-    }
-
-    // Right: flip to previous channel, or open Bottom Info Bar if no previous channel yet.
-    if (key == LogicalKeyboardKey.arrowRight && event is KeyDownEvent) {
-      if (_player.previousChannel != null) {
-        unawaited(_player.switchToPreviousChannel(multiServer: multiServer));
-      } else {
-        _guide.toggleBottomInfoBar();
-      }
-      return KeyEventResult.handled;
-    }
-
-    // Menu / M: Quick Settings drawer.
-    if ((key == LogicalKeyboardKey.contextMenu || key == LogicalKeyboardKey.f1 || key == LogicalKeyboardKey.keyM) &&
-        event is KeyDownEvent) {
-      _guide.openQuickSettings();
-      return KeyEventResult.handled;
-    }
-
-    // G / Guide key: toggle Full-Screen Transparent EPG.
-    if ((key == LogicalKeyboardKey.keyG || key == LogicalKeyboardKey.guide) && event is KeyDownEvent) {
-      _guide.toggleTransparentEpg();
-      return KeyEventResult.handled;
-    }
-
-    // I / Info key: toggle Bottom Info Bar.
-    if ((key == LogicalKeyboardKey.keyI || key == LogicalKeyboardKey.info) && event is KeyDownEvent) {
-      _guide.toggleBottomInfoBar();
-      return KeyEventResult.handled;
-    }
-
-    // P: switch to Preview Guide.
-    if (key == LogicalKeyboardKey.keyP && event is KeyDownEvent) {
-      _guide.enterPreviewGuide();
-      return KeyEventResult.handled;
-    }
-
-    // Space / Media Play-Pause: play or pause live stream.
-    if ((key == LogicalKeyboardKey.space || key == LogicalKeyboardKey.mediaPlayPause) && event is KeyDownEvent) {
-      unawaited(_player.togglePlayPause());
-      return KeyEventResult.handled;
-    }
-
-    // Desktop keyboard volume shortcuts (+ / - / volume keys).
+    // Desktop keyboard volume shortcuts (+ / - / hardware volume keys).
     if (PlatformDetector.isDesktopOS()) {
       if (key == LogicalKeyboardKey.equal ||
           key == LogicalKeyboardKey.numpadAdd ||
@@ -307,10 +450,6 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
         _player.adjustVolume(-5.0);
         return KeyEventResult.handled;
       }
-      if (key == LogicalKeyboardKey.audioVolumeMute && event is KeyDownEvent) {
-        unawaited(_player.toggleMute());
-        return KeyEventResult.handled;
-      }
     }
 
     return KeyEventResult.ignored;
@@ -319,13 +458,23 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
   KeyEventResult _handleGlobalOverlayKey(FocusNode _, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
     final key = event.logicalKey;
+    // Never hijack typing keys while the user is typing in Search, Group Manager, or Remote Capture.
+    if (_guide.mode == LiveTvOverlayMode.search ||
+        _guide.mode == LiveTvOverlayMode.groupManager ||
+        _guide.mode == LiveTvOverlayMode.remoteSettings) {
+      if (key.isBackKey) {
+        _handleBack();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
+
     if (key.isBackKey) {
       _handleBack();
       return KeyEventResult.handled;
     }
-    if ((key == LogicalKeyboardKey.contextMenu || key == LogicalKeyboardKey.keyM) &&
-        _guide.mode != LiveTvOverlayMode.quickSettings) {
-      _guide.openQuickSettings();
+    final mapped = _remoteMapper.resolveAction(LiveTvKeyContext.guide, key);
+    if (mapped != null && _dispatchRemoteAction(mapped, isRepeat: false)) {
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
@@ -356,6 +505,7 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
       favoritesLabel: t.liveTv.favorites,
       recentLabel: t.liveTvGuide.recentChannels,
       recentScopeKeys: _player.recentScopeKeys,
+      smartGenreLabels: _smartGenreLabels,
     );
     final visibleChannels = _activeChannels;
     final currentKey = _player.currentChannel == null ? null : liveTvChannelScopeKey(_player.currentChannel!);
@@ -443,6 +593,11 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                       loadError: _guide.loadError,
                       sidebarExpanded: _sidebarExpanded,
                       volumeController: _player.volumeController,
+                      rowDensity: _guide.rowDensity,
+                      accentColor: _guide.accentColor,
+                      showChannelNumbers: _guide.showChannelNumbers,
+                      showChannelLogos: _guide.showChannelLogos,
+                      use24HourClock: _guide.use24HourClock,
                       onSidebarExpandedChanged: (expanded) => setState(() => _sidebarExpanded = expanded),
                       onSelectGroup: _guide.selectGroup,
                       onSelectChannel: _handlePreviewSelectChannel,
@@ -451,6 +606,9 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                         if (multiServer != null) unawaited(_guide.toggleFavorite(ch, multiServer));
                       },
                       onExpandPreviewToFullScreen: _guide.enterFullscreen,
+                      onOpenSearch: _guide.openSearch,
+                      onOpenQuickSettings: _guide.openQuickSettings,
+                      onEnterPip: activePlayer == null ? null : _enterPip,
                       onShiftTimeHours: (hours) {
                         if (multiServer != null) unawaited(_guide.shiftTimeWindow(hours, multiServer));
                       },
@@ -476,6 +634,11 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                       isLoadingPrograms: _guide.isLoadingPrograms,
                       opacity: _guide.overlayOpacity,
                       enableBlur: _guide.enableFrostedBlur,
+                      rowDensity: _guide.rowDensity,
+                      accentColor: _guide.accentColor,
+                      showChannelNumbers: _guide.showChannelNumbers,
+                      showChannelLogos: _guide.showChannelLogos,
+                      use24HourClock: _guide.use24HourClock,
                       onSelectChannel: _handleTuneAndFullscreen,
                       onToggleFavorite: (ch) {
                         if (multiServer != null) unawaited(_guide.toggleFavorite(ch, multiServer));
@@ -483,6 +646,8 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                       onOpenSideChannelList: _guide.openSideChannelList,
                       onOpenPreviewGuide: _guide.enterPreviewGuide,
                       onOpenQuickSettings: _guide.openQuickSettings,
+                      onOpenSearch: _guide.openSearch,
+                      onEnterPip: activePlayer == null ? null : _enterPip,
                       onExitLiveTv: () => unawaited(_exitLiveTv()),
                       onShiftTimeHours: (hours) {
                         if (multiServer != null) unawaited(_guide.shiftTimeWindow(hours, multiServer));
@@ -504,6 +669,9 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                       isFavorite: _guide.isFavorite,
                       opacity: _guide.overlayOpacity,
                       enableBlur: _guide.enableFrostedBlur,
+                      accentColor: _guide.accentColor,
+                      showChannelNumbers: _guide.showChannelNumbers,
+                      showChannelLogos: _guide.showChannelLogos,
                       onSelectGroup: _guide.selectGroup,
                       onSelectChannel: _handleTuneAndFullscreen,
                       onClose: _guide.enterFullscreen,
@@ -526,6 +694,7 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                       hasPreviousChannel: _player.previousChannel != null,
                       opacity: _guide.overlayOpacity,
                       enableBlur: _guide.enableFrostedBlur,
+                      accentColor: _guide.accentColor,
                       volumeController: _player.volumeController,
                       onSelectRecent: _handleTuneAndFullscreen,
                       onPreviousChannel: () {
@@ -542,6 +711,9 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                       onOpenPreviewGuide: _guide.enterPreviewGuide,
                       onOpenSideChannelList: _guide.openSideChannelList,
                       onToggleMute: () => unawaited(_player.toggleMute()),
+                      onOpenSearch: _guide.openSearch,
+                      onEnterPip: activePlayer == null ? null : _enterPip,
+                      onCycleAspectMode: () => unawaited(_player.cycleAspectMode()),
                       onOpenQuickSettings: _guide.openQuickSettings,
                       onExitLiveTv: () => unawaited(_exitLiveTv()),
                       onClose: _guide.enterFullscreen,
@@ -554,13 +726,37 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                       opacity: _guide.overlayOpacity,
                       enableBlur: _guide.rawBlurPreference,
                       autoPreviewOnFocus: _guide.autoPreviewOnFocus,
+                      defaultView: _guide.defaultView,
+                      rowDensity: _guide.rowDensity,
+                      accentPreset: _guide.accentPreset,
+                      aspectMode: _player.aspectMode,
+                      showChannelNumbers: _guide.showChannelNumbers,
+                      showChannelLogos: _guide.showChannelLogos,
+                      use24HourClock: _guide.use24HourClock,
+                      showClockOverlay: _guide.showClockOverlay,
+                      showStatsOverlay: _guide.showStatsOverlay,
+                      isSleepTimerActive: _sleepTimer.isActive,
                       tracks: _player.tracks,
                       trackSelection: _player.trackSelection,
                       onOpacityChanged: (v) => unawaited(_guide.setOverlayOpacity(v)),
                       onBlurChanged: (v) => unawaited(_guide.setEnableFrostedBlur(v)),
                       onAutoPreviewChanged: (v) => unawaited(_guide.setAutoPreviewOnFocus(v)),
+                      onDefaultViewChanged: (v) => unawaited(_guide.setDefaultView(v)),
+                      onRowDensityChanged: (v) => unawaited(_guide.setRowDensity(v)),
+                      onAccentPresetChanged: (v) => unawaited(_guide.setAccentPreset(v)),
+                      onCycleAspectMode: () => unawaited(_player.cycleAspectMode()),
+                      onShowChannelNumbersChanged: (v) => unawaited(_guide.setShowChannelNumbers(v)),
+                      onShowChannelLogosChanged: (v) => unawaited(_guide.setShowChannelLogos(v)),
+                      onUse24HourClockChanged: (v) => unawaited(_guide.setUse24HourClock(v)),
+                      onShowClockOverlayChanged: (v) => unawaited(_guide.setShowClockOverlay(v)),
+                      onShowStatsOverlayChanged: (v) => unawaited(_guide.setShowStatsOverlay(v)),
                       onSelectAudioTrack: (track) => unawaited(_player.selectAudioTrack(track)),
                       onSelectSubtitleTrack: (track) => unawaited(_player.selectSubtitleTrack(track)),
+                      onEnterPip: _enterPip,
+                      onOpenSleepTimer: () => unawaited(_openSleepTimerDialog()),
+                      onOpenSearch: _guide.openSearch,
+                      onOpenGroupManager: _guide.openGroupManager,
+                      onOpenRemoteSettings: _guide.openRemoteSettings,
                       onOpenPreviewGuide: _guide.enterPreviewGuide,
                       onReloadGuide: () {
                         if (multiServer != null) unawaited(_guide.loadAll(multiServer));
@@ -570,7 +766,74 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                     ),
                   ),
 
-                // Layer 4: Instant Zap / Tuning OSD Banner in Full-Screen Mode
+                if (mode == LiveTvOverlayMode.search)
+                  Positioned.fill(
+                    child: LiveTvSearchOverlay(
+                      onSearch: _guide.searchGuide,
+                      opacity: _guide.overlayOpacity,
+                      enableBlur: _guide.enableFrostedBlur,
+                      accentColor: _guide.accentColor,
+                      showChannelNumbers: _guide.showChannelNumbers,
+                      showChannelLogos: _guide.showChannelLogos,
+                      onSelectHit: _handleSearchHitSelected,
+                      onClose: _handleBack,
+                    ),
+                  ),
+
+                if (mode == LiveTvOverlayMode.groupManager)
+                  Positioned.fill(
+                    child: GroupManagerOverlay(
+                      guide: _guide,
+                      opacity: _guide.overlayOpacity,
+                      enableBlur: _guide.enableFrostedBlur,
+                      accentColor: _guide.accentColor,
+                      onClose: _handleBack,
+                    ),
+                  ),
+
+                if (mode == LiveTvOverlayMode.remoteSettings)
+                  Positioned.fill(
+                    child: RemoteSettingsOverlay(
+                      mapper: _remoteMapper,
+                      opacity: _guide.overlayOpacity,
+                      enableBlur: _guide.enableFrostedBlur,
+                      accentColor: _guide.accentColor,
+                      onClose: _handleBack,
+                    ),
+                  ),
+
+                // Layer 4: Persistent Full-Screen Corner Clock & Stream Stats HUDs
+                if (mode == LiveTvOverlayMode.fullscreen && _guide.showStatsOverlay && activePlayer != null)
+                  Positioned(
+                    left: safe.left + 16,
+                    top: safe.top + 16,
+                    child: IgnorePointer(child: PlayerPerformanceOverlay(player: activePlayer, active: true)),
+                  ),
+
+                if (mode == LiveTvOverlayMode.fullscreen && _guide.showClockOverlay)
+                  Positioned(
+                    right: safe.right + 20,
+                    top: safe.top + 16,
+                    child: IgnorePointer(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        decoration: const BoxDecoration(
+                          color: Color(0xBB000000),
+                          borderRadius: BorderRadius.all(Radius.circular(8)),
+                          border: Border.fromBorderSide(BorderSide(color: LiveTvGuidePalette.borderSubtle)),
+                        ),
+                        child: const SystemClock(
+                          style: TextStyle(
+                            color: LiveTvGuidePalette.textPrimary,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+
+                // Layer 5: Instant Zap / Tuning OSD Banner in Full-Screen Mode
                 if (mode == LiveTvOverlayMode.fullscreen &&
                     displayChannel != null &&
                     (_player.isZapBannerVisible || _player.isTuning))
