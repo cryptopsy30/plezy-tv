@@ -14,10 +14,14 @@ Always execute Flutter, Dart, and `gh` commands through [env.sh](./scripts/env.s
 > **RAM Guardrail (1.9 GB VM):** Run every Dart/Flutter command **serially** — never launch `dart analyze`, `flutter test`, and `build_runner` in parallel.
 
 ## 1. Targeted Tests (Fast, Low-RAM)
-Run one test command at a time with `--no-pub`:
+Run **one test file per invocation** with `--no-pub -j 1` (avoid passing whole directories, which can OOM-kill the Dart resident compiler on this 1.9 GB VM):
 ```bash
 .agents/skills/plezy-tv-dev/scripts/env.sh flutter test --no-pub -j 1 test/path/to_test.dart
 ```
+
+Widget test notes for Live TV screens:
+- Call `await initializeDateFormatting();` in `setUp` whenever a widget renders `SystemClock` or `DateFormat`.
+- Wrap mock `PlayerAndroid` calls (`tuneChannel`, `shutdown`) inside `await tester.runAsync(...)`, and unmount the widget tree before shutting down mock platform channels.
 
 ## 2. Format & Static Analysis
 Format only non-generated Dart files you touched (120-col width from `analysis_options.yaml`), then analyze:
@@ -29,7 +33,8 @@ Format only non-generated Dart files you touched (120-col width from `analysis_o
 ## 3. Codegen (`slang` i18n, `json_serializable`, `freezed`, `drift`)
 Whenever `lib/i18n/en.i18n.json` or annotated models change:
 ```bash
-# Translations only (fast):
+# Propagate new English keys across all 22 locale files, then regenerate slang:
+python3 scripts/checks/clean_translations.py
 .agents/skills/plezy-tv-dev/scripts/env.sh dart run slang
 
 # Full codegen (build_runner + slang):
@@ -65,6 +70,9 @@ Once `gh` is authenticated inside `.tooling/gh-config`:
 # Monitor latest build run and get artifact download URL:
 .agents/skills/plezy-tv-dev/scripts/env.sh gh run list --workflow=plezy-tv-builds.yml --limit 3
 .agents/skills/plezy-tv-dev/scripts/env.sh gh run view <run-id>
+
+# Rolling pre-release downloads (auto-updated by publish-dev-release job):
+# https://github.com/cryptopsy30/plezy-tv/releases/tag/dev-latest
 ```
 
 ## 6. Syncing with Upstream `edde746/plezy`
