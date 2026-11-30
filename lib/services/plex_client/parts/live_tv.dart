@@ -563,6 +563,7 @@ mixin _PlexLiveTvClientMethods on _PlexClientInternals implements LiveTvSupport,
     String dvrKey,
     String channelIdentifier, {
     String? clientIdentifierOverride,
+    void Function(String detail)? onDiagnostic,
   }) async {
     try {
       final sessionIdentifier = PlexClient.generateSessionIdentifier();
@@ -574,19 +575,30 @@ mixin _PlexLiveTvClientMethods on _PlexClientInternals implements LiveTvSupport,
       );
 
       if (response.statusCode >= 400) {
-        appLogger.w('Tune channel returned status ${response.statusCode}');
+        final container = _getMediaContainer(response);
+        final msg = container?['message']?.toString().trim();
+        final detail = msg != null && msg.isNotEmpty
+            ? 'tune HTTP ${response.statusCode}: $msg'
+            : 'tune HTTP ${response.statusCode}';
+        onDiagnostic?.call(detail);
+        appLogger.w('Tune channel returned status ${response.statusCode}${msg != null ? ' ($msg)' : ''}');
         return null;
       }
 
       final container = _getMediaContainer(response);
-      if (container == null) return null;
+      if (container == null) {
+        onDiagnostic?.call('tune empty');
+        return null;
+      }
 
       final containerStatus = container['status'];
       final statusInt = flexibleInt(containerStatus);
       if (statusInt != null && statusInt != 0 && statusInt != 200) {
-        final msg = container['message'] ?? t.liveTv.unknownError;
-        appLogger.w('Tune channel error: $msg (status: $containerStatus)');
-        throw Exception(msg);
+        final msg = container['message']?.toString().trim();
+        final detail = msg != null && msg.isNotEmpty ? 'tune $statusInt: $msg' : 'tune status $statusInt';
+        onDiagnostic?.call(detail);
+        appLogger.w('Tune channel error: ${msg ?? t.liveTv.unknownError} (status: $containerStatus)');
+        throw Exception(msg ?? t.liveTv.unknownError);
       }
 
       // Metadata is nested: MediaSubscription[0].MediaGrabOperation[0].Metadata
@@ -644,8 +656,11 @@ mixin _PlexLiveTvClientMethods on _PlexClientInternals implements LiveTvSupport,
       }
 
       if (metadataJson == null) {
+        final msg = container['message']?.toString().trim();
+        final status = container['status'];
+        onDiagnostic?.call(msg != null && msg.isNotEmpty ? 'tune: $msg' : 'tune: no metadata (${status ?? 'unknown'})');
         appLogger.w(
-          'Tune channel failed: ${container['message'] ?? 'no metadata'} (status: ${container['status']}, keys: ${container.keys.toList()})',
+          'Tune channel failed: ${container['message'] ?? 'no metadata'} (status: $status, keys: ${container.keys.toList()})',
         );
         return null;
       }
@@ -694,6 +709,10 @@ mixin _PlexLiveTvClientMethods on _PlexClientInternals implements LiveTvSupport,
         partId: partId,
         subtitleTracks: subtitleTracks,
       );
+    } on MediaServerHttpException catch (e, st) {
+      onDiagnostic?.call(e.statusCode != null ? 'tune HTTP ${e.statusCode}' : 'tune ${e.type.name}');
+      appLogger.e('Failed to tune channel', error: e, stackTrace: st);
+      return null;
     } catch (e, st) {
       appLogger.e('Failed to tune channel', error: e, stackTrace: st);
       return null;
@@ -751,6 +770,7 @@ mixin _PlexLiveTvClientMethods on _PlexClientInternals implements LiveTvSupport,
     bool directStreamAudio = true,
     bool burnSubtitle = false,
     String? clientIdentifierOverride,
+    void Function(String detail)? onDiagnostic,
   }) async {
     final isOriginal = preset.isOriginal;
     try {
@@ -832,6 +852,7 @@ mixin _PlexLiveTvClientMethods on _PlexClientInternals implements LiveTvSupport,
       final decisionResponse = await decisionClient.get(decisionUrl);
 
       if (decisionResponse.statusCode != 200) {
+        onDiagnostic?.call('decision HTTP ${decisionResponse.statusCode}');
         appLogger.w('Decision returned ${decisionResponse.statusCode}');
         return null;
       }
@@ -965,6 +986,7 @@ mixin _PlexLiveTvClientMethods on _PlexClientInternals implements LiveTvSupport,
     required String dvrKey,
     required String clientIdentifierSuffix,
     TranscodeQualityPreset quality = TranscodeQualityPreset.original,
+    void Function(String detail)? onDiagnostic,
   }) {
     final suffix = clientIdentifierSuffix.trim();
     final override = suffix.isEmpty ? null : '${config.clientIdentifier}-$suffix';
@@ -974,6 +996,7 @@ mixin _PlexLiveTvClientMethods on _PlexClientInternals implements LiveTvSupport,
       channelKey: channelKey,
       quality: quality,
       clientIdentifierOverride: override,
+      onDiagnostic: onDiagnostic,
     );
   }
 
@@ -1001,6 +1024,7 @@ class _PlexLiveTvPlaybackSession implements LiveTvPlaybackSession {
   final String _transcodeSessionId;
   final int? _partId;
   final String? _clientIdentifierOverride;
+  final void Function(String detail)? _onDiagnostic;
 
   /// Degradation flags and the quality ceiling are session state (a recovered
   /// session keeps its degraded profile and its cap for every URL it builds),
@@ -1037,7 +1061,8 @@ class _PlexLiveTvPlaybackSession implements LiveTvPlaybackSession {
     this._directStream,
     this._directStreamAudio,
     this._quality,
-    this._clientIdentifierOverride, {
+    this._clientIdentifierOverride,
+    this._onDiagnostic, {
     required this.program,
     required this.captureBuffer,
     required this.subtitleTracks,
@@ -1058,6 +1083,7 @@ class _PlexLiveTvPlaybackSession implements LiveTvPlaybackSession {
     bool directStream = true,
     bool directStreamAudio = true,
     String? clientIdentifierOverride,
+    void Function(String detail)? onDiagnostic,
   }) async {
     _PlexLiveTvPlaybackSession? fromTune(_PlexTuneResult? tuneResult) => tuneResult == null
         ? null
@@ -1073,6 +1099,7 @@ class _PlexLiveTvPlaybackSession implements LiveTvPlaybackSession {
             directStreamAudio,
             quality,
             clientIdentifierOverride,
+            onDiagnostic,
             program: LiveProgramInfo(
               id: tuneResult.metadata.ratingKey,
               durationMs: tuneResult.metadata.duration,
@@ -1084,7 +1111,12 @@ class _PlexLiveTvPlaybackSession implements LiveTvPlaybackSession {
 
     try {
       final tuneResult = await client
-          ._tuneChannel(dvrKey, channelKey, clientIdentifierOverride: clientIdentifierOverride)
+          ._tuneChannel(
+            dvrKey,
+            channelKey,
+            clientIdentifierOverride: clientIdentifierOverride,
+            onDiagnostic: onDiagnostic,
+          )
           .timeoutReleasingLate(
             MediaServerTimeouts.tune,
             operation: 'Plex tune',
@@ -1094,6 +1126,7 @@ class _PlexLiveTvPlaybackSession implements LiveTvPlaybackSession {
           );
       return fromTune(tuneResult);
     } on TimeoutException catch (e) {
+      onDiagnostic?.call('tune timeout');
       appLogger.w('Tune channel: no answer in time', error: e);
       return null;
     }
@@ -1115,6 +1148,7 @@ class _PlexLiveTvPlaybackSession implements LiveTvPlaybackSession {
       directStreamAudio: _directStreamAudio,
       burnSubtitle: subtitleTrack != null,
       clientIdentifierOverride: _clientIdentifierOverride,
+      onDiagnostic: _onDiagnostic,
     );
     return streamPath == null ? null : _client._buildLiveStreamUrl(streamPath);
   }
@@ -1200,6 +1234,7 @@ class _PlexLiveTvPlaybackSession implements LiveTvPlaybackSession {
       directStream: directStream,
       directStreamAudio: directStreamAudio,
       clientIdentifierOverride: _clientIdentifierOverride,
+      onDiagnostic: _onDiagnostic,
     );
   }
 }

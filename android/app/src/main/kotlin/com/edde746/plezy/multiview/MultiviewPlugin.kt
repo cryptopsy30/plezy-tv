@@ -14,11 +14,14 @@ import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.AspectRatioFrameLayout
 import com.edde746.plezy.shared.FlutterOverlayHelper
 import com.edde746.plezy.shared.PlayerSurfaceHost
 import io.flutter.embedding.engine.plugins.FlutterPlugin
@@ -54,6 +57,7 @@ class MultiviewPlugin :
   private data class PaneSession(
     val paneId: String,
     val container: FrameLayout,
+    val aspectContainer: AspectRatioFrameLayout,
     val surfaceView: SurfaceView,
     val player: ExoPlayer,
     val listener: Player.Listener
@@ -209,6 +213,19 @@ class MultiviewPlugin :
       val paneContainer = FrameLayout(act).apply {
         layoutParams = FrameLayout.LayoutParams(1, 1, Gravity.TOP or Gravity.START)
         setBackgroundColor(Color.BLACK)
+        clipChildren = true
+        clipToPadding = true
+      }
+      // Wrap each pane's SurfaceView in a centered AspectRatioFrameLayout
+      // (RESIZE_MODE_FIT) so video always preserves its intrinsic aspect ratio
+      // with black letterbox/pillarbox bars across layout and channel changes.
+      val aspectContainer = AspectRatioFrameLayout(act).apply {
+        layoutParams = FrameLayout.LayoutParams(
+          FrameLayout.LayoutParams.MATCH_PARENT,
+          FrameLayout.LayoutParams.MATCH_PARENT,
+          Gravity.CENTER
+        )
+        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
       }
       val surfaceView = SurfaceView(act).apply {
         layoutParams = FrameLayout.LayoutParams(
@@ -219,7 +236,8 @@ class MultiviewPlugin :
         setZOrderMediaOverlay(false)
         FlutterOverlayHelper.applyCompositionOrder(this, -2)
       }
-      paneContainer.addView(surfaceView)
+      aspectContainer.addView(surfaceView)
+      paneContainer.addView(aspectContainer)
       root.addView(paneContainer)
 
       val contentView = act.findViewById<ViewGroup>(android.R.id.content)
@@ -251,16 +269,32 @@ class MultiviewPlugin :
           }
         }
 
+        override fun onVideoSizeChanged(videoSize: VideoSize) {
+          if (videoSize.width > 0 && videoSize.height > 0) {
+            val videoAspect = (videoSize.width * videoSize.pixelWidthHeightRatio) / videoSize.height
+            runOnMain {
+              aspectContainer.setAspectRatio(videoAspect)
+              aspectContainer.requestLayout()
+            }
+          }
+        }
+
         override fun onPlayerError(error: PlaybackException) {
-          Log.w(TAG, "Multiview pane $paneId playback error: ${error.errorCodeName}", error)
-          emitEvent(paneId, "error", error.errorCodeName)
+          val cause = error.cause
+          val detail = when (cause) {
+            is HttpDataSource.InvalidResponseCodeException -> "${error.errorCodeName} (HTTP ${cause.responseCode})"
+            else -> error.errorCodeName
+          }
+          Log.w(TAG, "Multiview pane $paneId playback error: $detail", error)
+          emitEvent(paneId, "error", detail)
         }
       }
       player.addListener(listener)
 
-      panes[paneId] = PaneSession(paneId, paneContainer, surfaceView, player, listener)
+      panes[paneId] = PaneSession(paneId, paneContainer, aspectContainer, surfaceView, player, listener)
       pendingRects[paneId]?.let { rect ->
         PlayerSurfaceHost.applyVideoRect(paneContainer, rect.left, rect.top, rect.right, rect.bottom)
+        aspectContainer.requestLayout()
       }
       result.success(true)
     } catch (t: Throwable) {
@@ -302,7 +336,9 @@ class MultiviewPlugin :
   private fun handleSetPaneRect(paneId: String, rect: PaneRect, result: MethodChannel.Result) {
     pendingRects[paneId] = rect
     panes[paneId]?.let { pane ->
-      PlayerSurfaceHost.applyVideoRect(pane.container, rect.left, rect.top, rect.right, rect.bottom)
+      if (PlayerSurfaceHost.applyVideoRect(pane.container, rect.left, rect.top, rect.right, rect.bottom)) {
+        pane.aspectContainer.requestLayout()
+      }
     }
     result.success(null)
   }

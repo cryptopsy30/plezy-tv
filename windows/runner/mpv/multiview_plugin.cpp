@@ -229,9 +229,20 @@ void MultiviewPlugin::HandleMethodCall(
         if (data_it != env->end() && std::holds_alternative<flutter::EncodableMap>(data_it->second)) {
           const auto& data = std::get<flutter::EncodableMap>(data_it->second);
           const auto reason_it = data.find(flutter::EncodableValue("reason"));
-          if (reason_it != data.end() && std::holds_alternative<std::string>(reason_it->second) &&
-              std::get<std::string>(reason_it->second) == "error") {
-            EmitPaneEvent(captured_id, generation, "error", "Stream playback error");
+          const bool is_error_reason =
+              reason_it != data.end() &&
+              ((std::holds_alternative<int32_t>(reason_it->second) &&
+                std::get<int32_t>(reason_it->second) == MPV_END_FILE_REASON_ERROR) ||
+               (std::holds_alternative<std::string>(reason_it->second) &&
+                std::get<std::string>(reason_it->second) == "error"));
+          if (is_error_reason) {
+            std::string detail = "mpv error";
+            const auto msg_it = data.find(flutter::EncodableValue("message"));
+            if (msg_it != data.end() && std::holds_alternative<std::string>(msg_it->second) &&
+                !std::get<std::string>(msg_it->second).empty()) {
+              detail = "mpv: " + std::get<std::string>(msg_it->second);
+            }
+            EmitPaneEvent(captured_id, generation, "error", detail);
           }
         }
       }

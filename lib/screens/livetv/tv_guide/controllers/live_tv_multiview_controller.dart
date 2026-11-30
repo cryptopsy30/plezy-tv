@@ -30,6 +30,11 @@ class MultiviewPaneState {
   bool isTuning = false;
   bool isPlaying = false;
   bool hasError = false;
+
+  /// Optional concise technical code from Plex tune/decision or the native
+  /// player (e.g. `tune HTTP 500`, `ERROR_CODE_DECODER_INIT_FAILED`) so tuner
+  /// limits vs decoder failures are immediately distinguishable.
+  String? errorDetail;
   int tuneGeneration = 0;
   DateTime? playbackStartTime;
   Timer? heartbeatTimer;
@@ -91,12 +96,14 @@ class LiveTvMultiviewController extends ChangeNotifier {
       pane.isTuning = false;
       pane.isPlaying = true;
       pane.hasError = false;
+      pane.errorDetail = null;
       notifyListeners();
     } else if (event.type == 'error') {
       appLogger.w('Multiview pane ${event.paneId} error: ${event.message ?? "unknown"}');
       pane.isTuning = false;
       pane.isPlaying = false;
       pane.hasError = true;
+      pane.errorDetail = event.message;
       notifyListeners();
     }
   }
@@ -302,21 +309,26 @@ class LiveTvMultiviewController extends ChangeNotifier {
     pane.isTuning = true;
     pane.isPlaying = false;
     pane.hasError = false;
+    pane.errorDetail = null;
     notifyListeners();
+
+    String? diagnostic;
+    void recordDiagnostic(String detail) => diagnostic = detail;
 
     LiveTvPlaybackSession? newSession;
     try {
       await _stopPaneSessionOnly(pane);
       if (_disposed || generation != pane.tuneGeneration || !_panes.contains(pane)) return;
 
-      newSession = await _startSession(channel, pane.clientSlotId, multiServer);
+      newSession = await _startSession(channel, pane.clientSlotId, multiServer, onDiagnostic: recordDiagnostic);
       if (newSession == null) {
         appLogger.w(
-          'Multiview startSession returned null for ${channel.displayName} (${pane.paneId}/${pane.clientSlotId})',
+          'Multiview startSession returned null for ${channel.displayName} (${pane.paneId}/${pane.clientSlotId}): ${diagnostic ?? "no detail"}',
         );
         if (!_disposed && generation == pane.tuneGeneration) {
           pane.isTuning = false;
           pane.hasError = true;
+          pane.errorDetail = diagnostic;
           notifyListeners();
         }
         return;
@@ -331,13 +343,14 @@ class LiveTvMultiviewController extends ChangeNotifier {
       if (url == null || _disposed || generation != pane.tuneGeneration || !_panes.contains(pane)) {
         if (url == null) {
           appLogger.w(
-            'Multiview streamUrlAt returned null for ${channel.displayName} (${pane.paneId}/${pane.clientSlotId})',
+            'Multiview streamUrlAt returned null for ${channel.displayName} (${pane.paneId}/${pane.clientSlotId}): ${diagnostic ?? "no detail"}',
           );
         }
         unawaited(newSession.discard());
         if (!_disposed && generation == pane.tuneGeneration) {
           pane.isTuning = false;
           pane.hasError = true;
+          pane.errorDetail = diagnostic;
           notifyListeners();
         }
         return;
@@ -361,6 +374,7 @@ class LiveTvMultiviewController extends ChangeNotifier {
       pane.playbackStartTime = DateTime.now();
       pane.isTuning = false;
       pane.hasError = false;
+      pane.errorDetail = null;
       _startPaneHeartbeats(pane, newSession, generation);
       await _applyFocusAudio();
       notifyListeners();
@@ -373,6 +387,7 @@ class LiveTvMultiviewController extends ChangeNotifier {
         pane.isTuning = false;
         pane.isPlaying = false;
         pane.hasError = true;
+        pane.errorDetail = diagnostic;
         notifyListeners();
       }
     }
@@ -381,8 +396,9 @@ class LiveTvMultiviewController extends ChangeNotifier {
   Future<LiveTvPlaybackSession?> _startSession(
     LiveTvChannel channel,
     String clientSlotId,
-    MultiServerProvider? multiServer,
-  ) async {
+    MultiServerProvider? multiServer, {
+    void Function(String detail)? onDiagnostic,
+  }) async {
     final override = sessionStarterOverride;
     if (override != null) return override(channel);
     if (multiServer == null) return null;
@@ -395,6 +411,7 @@ class LiveTvMultiviewController extends ChangeNotifier {
         channel.key,
         dvrKey: serverInfo.dvrKey,
         clientIdentifierSuffix: clientSlotId,
+        onDiagnostic: onDiagnostic,
       );
     }
     return client.liveTv.startPlayback(channel.key, dvrKey: serverInfo.dvrKey);

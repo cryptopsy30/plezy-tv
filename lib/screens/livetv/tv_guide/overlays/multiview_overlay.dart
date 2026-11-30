@@ -596,6 +596,16 @@ class _MultiviewPaneChrome extends StatelessWidget {
                         textAlign: TextAlign.center,
                         style: const TextStyle(color: LiveTvGuidePalette.textPrimary, fontSize: 12),
                       ),
+                      if (pane.errorDetail != null && pane.errorDetail!.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          pane.errorDetail!,
+                          textAlign: TextAlign.center,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: LiveTvGuidePalette.textMuted, fontSize: 10),
+                        ),
+                      ],
                       const SizedBox(height: 10),
                       Wrap(
                         spacing: 8,

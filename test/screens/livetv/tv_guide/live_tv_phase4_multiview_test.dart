@@ -209,10 +209,11 @@ void main() {
       expect(bridge.volumes[p2Id], (volume: 100.0, muted: false));
       expect(bridge.volumes[p1Id], (volume: 0.0, muted: true));
 
-      // Native decoder error on Pane 3 must NOT disturb Panes 1 & 2.
+      // Native decoder error on Pane 3 must NOT disturb Panes 1 & 2 and records diagnostic detail.
       bridge.controller.add(MultiviewPaneNativeEvent(paneId: p2Id, type: 'error', message: 'DECODER_INIT_FAILED'));
       await Future<void>.delayed(Duration.zero);
       expect(ctrl.panes[2].hasError, isTrue);
+      expect(ctrl.panes[2].errorDetail, 'DECODER_INIT_FAILED');
       expect(ctrl.panes[0].hasError, isFalse);
       expect(ctrl.panes[0].isPlaying, isTrue);
       expect(ctrl.panes[1].hasError, isFalse);
@@ -363,6 +364,40 @@ void main() {
       expect(timelineReqs.length, 2);
       expect(timelineReqs[0].headers['X-Plex-Client-Identifier'], 'plezy-main-mv1');
       expect(timelineReqs[1].headers['X-Plex-Client-Identifier'], 'plezy-main-mv2');
+    });
+
+    test('reports Plex tune HTTP error detail via onDiagnostic callback', () async {
+      String? capturedDiagnostic;
+      final client = testPlexClient(
+        config: PlexConfig(
+          baseUrl: 'https://plex.example.com',
+          token: 'tok',
+          clientIdentifier: 'plezy-main',
+          product: 'Plezy',
+          version: '1.0',
+          machineIdentifier: 'srv-1',
+        ),
+        serverId: ServerId('srv-1'),
+        httpClient: MockClient((request) async {
+          return http.Response(
+            jsonEncode({
+              'MediaContainer': {'status': 1005, 'message': 'No tuners available'},
+            }),
+            500,
+            headers: {'content-type': 'application/json'},
+          );
+        }),
+      );
+      addTearDown(client.close);
+
+      final session = await client.startPlaybackWithClientSuffix(
+        'ch-2',
+        dvrKey: 'dvr-1',
+        clientIdentifierSuffix: 'mv2',
+        onDiagnostic: (d) => capturedDiagnostic = d,
+      );
+      expect(session, isNull);
+      expect(capturedDiagnostic, 'tune HTTP 500: No tuners available');
     });
   });
 
