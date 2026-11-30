@@ -3179,6 +3179,17 @@ class MpvPlayerCore private constructor(
     }
   }
 
+  override fun setVideoRect(left: Int, top: Int, right: Int, bottom: Int) {
+    if (audioOnly || disposing) return
+    runOnMain {
+      if (disposing) return@runOnMain
+      val container = surfaceContainer ?: return@runOnMain
+      if (PlayerSurfaceHost.applyVideoRect(container, left, top, right, bottom)) {
+        ensureFlutterOverlayOnTop()
+      }
+    }
+  }
+
   override fun onPipModeChanged(isInPipMode: Boolean) {
     // MPV handles aspect ratio internally via its own surface management
   }

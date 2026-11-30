@@ -166,11 +166,14 @@ open class MpvPlayerPlugin(
     channels.detach()
   }
 
+  private var pendingVideoRect: IntArray? = null
+
   private fun takeCoreForTeardown(): MpvPlayerCore? {
     ++sessionGeneration
     val core = playerCore
     playerCore = null
     coreInstanceId = null
+    pendingVideoRect = null
     cancelPendingInits()
     return core
   }
@@ -234,6 +237,7 @@ open class MpvPlayerPlugin(
       "observeProperty" -> handleObserveProperty(call, result)
       "command" -> handleCommand(call, result)
       "setVisible" -> handleSetVisible(call, result)
+      "setVideoRect" -> handleSetVideoRect(call, result)
       "updateFrame" -> handleUpdateFrame(result)
       "setVideoFrameRate" -> handleSetVideoFrameRate(call, result)
       "clearVideoFrameRate" -> handleClearVideoFrameRate(result)
@@ -377,6 +381,7 @@ open class MpvPlayerPlugin(
           // not the SurfaceView directly (matching ExoPlayer's approach).
           // No-op on the audio-only core, which has no render layer.
           core.setVisible(false)
+          pendingVideoRect?.let { rect -> core.setVideoRect(rect[0], rect[1], rect[2], rect[3]) }
           PlayerDebugLog.d(tag) { "Initialized: true" }
         }
         completePendingInits(attempt, success = !stale && success)
@@ -610,6 +615,20 @@ open class MpvPlayerPlugin(
     }
 
     playerCore?.setVisible(visible)
+    result.success(null)
+  }
+
+  private fun handleSetVideoRect(call: MethodCall, result: MethodChannel.Result) {
+    val left = call.argument<Number>("left")?.toInt()
+    val top = call.argument<Number>("top")?.toInt()
+    val right = call.argument<Number>("right")?.toInt()
+    val bottom = call.argument<Number>("bottom")?.toInt()
+    if (left == null || top == null || right == null || bottom == null) {
+      result.error("INVALID_ARGS", "Missing video rect bounds", null)
+      return
+    }
+    pendingVideoRect = intArrayOf(left, top, right, bottom)
+    playerCore?.setVideoRect(left, top, right, bottom)
     result.success(null)
   }
 

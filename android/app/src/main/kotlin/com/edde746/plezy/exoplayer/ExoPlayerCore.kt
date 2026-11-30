@@ -3987,6 +3987,23 @@ class ExoPlayerCore(private val activity: Activity) :
     }
   }
 
+  override fun setVideoRect(left: Int, top: Int, right: Int, bottom: Int) {
+    if (disposing) return
+    activity.runOnUiThread {
+      if (disposing) return@runOnUiThread
+      val container = surfaceContainer ?: return@runOnUiThread
+      if (PlayerSurfaceHost.applyVideoRect(container, left, top, right, bottom)) {
+        container.post {
+          if (disposing) return@post
+          lastVideoSize?.let { vs ->
+            updateSubtitleViewSize(vs.width, vs.height, vs.pixelWidthHeightRatio)
+            updateAssMargins()
+          }
+        }
+      }
+    }
+  }
+
   fun setSubtitleStyle(
     fontSize: Float,
     textColor: String,

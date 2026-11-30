@@ -3,6 +3,7 @@ package com.edde746.plezy.shared
 import android.app.Activity
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.view.Gravity
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.ViewGroup
@@ -97,6 +98,52 @@ internal object PlayerSurfaceHost {
     if (contentView.getChildAt(contentView.childCount - 1) !== flutterContainer) {
       FlutterOverlayHelper.configureFlutterZOrder(contentView, flutterContainer, compositionOrder = 1)
     }
+    return true
+  }
+
+  /**
+   * Positions [container] at physical pixel bounds `[left, top, right, bottom]` inside its parent
+   * content view (matching Flutter's `Video._updateVideoRect` coordinates). Snaps back to
+   * `MATCH_PARENT` whenever the requested rect covers the entire parent so full-screen playback
+   * survives orientation/display changes cleanly. Returns `true` only when layout params actually
+   * changed, preventing redundant layout passes.
+   */
+  fun applyVideoRect(container: FrameLayout, left: Int, top: Int, right: Int, bottom: Int): Boolean {
+    val width = right - left
+    val height = bottom - top
+    if (width <= 0 || height <= 0) return false
+
+    val parent = container.parent as? ViewGroup
+    val isFullScreen = parent != null &&
+      parent.width > 0 &&
+      parent.height > 0 &&
+      left <= 0 &&
+      top <= 0 &&
+      right >= parent.width &&
+      bottom >= parent.height
+
+    val targetWidth = if (isFullScreen) ViewGroup.LayoutParams.MATCH_PARENT else width
+    val targetHeight = if (isFullScreen) ViewGroup.LayoutParams.MATCH_PARENT else height
+    val targetLeft = if (isFullScreen) 0 else left.coerceAtLeast(0)
+    val targetTop = if (isFullScreen) 0 else top.coerceAtLeast(0)
+    val targetGravity = Gravity.TOP or Gravity.START
+
+    val current = container.layoutParams as? FrameLayout.LayoutParams
+    if (current != null &&
+      current.width == targetWidth &&
+      current.height == targetHeight &&
+      current.leftMargin == targetLeft &&
+      current.topMargin == targetTop &&
+      current.gravity == targetGravity
+    ) {
+      return false
+    }
+
+    container.layoutParams = FrameLayout.LayoutParams(targetWidth, targetHeight, targetGravity).apply {
+      leftMargin = targetLeft
+      topMargin = targetTop
+    }
+    container.requestLayout()
     return true
   }
 }

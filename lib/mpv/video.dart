@@ -135,6 +135,7 @@ class _VideoState extends State<Video> {
       return LayoutBuilder(
         builder: (context, constraints) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
             _updateVideoRect(context, constraints);
           });
           return const SizedBox.expand();

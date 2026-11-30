@@ -419,7 +419,7 @@ abstract class Player {
       if (useExo) {
         return PlayerAndroid(); // ExoPlayer (opt-in)
       }
-      return PlayerNative(hardwareDecoding: hardwareDecoding); // MPV (default)
+      return PlayerAndroidMpv(hardwareDecoding: hardwareDecoding); // MPV (default)
     }
     if (Platform.isMacOS || Platform.isIOS) {
       return PlayerNative();
