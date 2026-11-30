@@ -7,6 +7,7 @@ import '../../../../media/ids.dart';
 import '../../../../media/live_tv_support.dart';
 import '../../../../models/livetv_channel.dart';
 import '../../../../mpv/mpv.dart';
+import '../../../../mpv/player/player_native.dart';
 import '../../../../providers/multi_server_provider.dart';
 import '../../../../services/livetv/live_tv_history_store.dart';
 import '../../../../services/playback_coordinator.dart';
@@ -35,6 +36,7 @@ class LiveTvPlayerController extends ChangeNotifier {
   Player? _player;
   LiveTvPlaybackSession? _session;
   LiveTvChannel? _currentChannel;
+  LiveTvChannel? _tuningChannel;
   LiveTvChannel? _previousChannel;
   LiveTvChannel? _pendingZapChannel;
   final List<String> _recentScopeKeys = [];
@@ -45,6 +47,7 @@ class LiveTvPlayerController extends ChangeNotifier {
   bool _isMuted = false;
   bool _isZapBannerVisible = false;
   String? _errorKey;
+  int _errorSequence = 0;
   int _tuneGeneration = 0;
   int _fallbackLevel = 0;
   bool _isRecovering = false;
@@ -81,9 +84,10 @@ class LiveTvPlayerController extends ChangeNotifier {
 
   Player? get player => _player;
   LiveTvChannel? get currentChannel => _currentChannel;
+  LiveTvChannel? get tuningChannel => _tuningChannel;
   LiveTvChannel? get previousChannel => _previousChannel;
   LiveTvChannel? get pendingZapChannel => _pendingZapChannel;
-  LiveTvChannel? get displayChannel => _pendingZapChannel ?? _currentChannel;
+  LiveTvChannel? get displayChannel => _pendingZapChannel ?? _tuningChannel ?? _currentChannel;
   List<String> get recentScopeKeys => List<String>.unmodifiable(_recentScopeKeys);
 
   bool get isTuning => _isTuning;
@@ -93,6 +97,7 @@ class LiveTvPlayerController extends ChangeNotifier {
   bool get isZapBannerVisible => _isZapBannerVisible;
   bool get isPlaying => _player?.state.playing ?? false;
   String? get errorKey => _errorKey;
+  int get errorSequence => _errorSequence;
   Tracks get tracks => _player?.state.tracks ?? const Tracks();
   TrackSelection get trackSelection => _player?.state.track ?? const TrackSelection();
 
@@ -260,17 +265,12 @@ class LiveTvPlayerController extends ChangeNotifier {
     final sameChannel =
         outgoingChannel != null && liveTvChannelScopeKey(outgoingChannel) == liveTvChannelScopeKey(channel);
 
-    if (!sameChannel && outgoingChannel != null) {
-      _previousChannel = outgoingChannel;
-    }
-
-    _currentChannel = channel;
+    _tuningChannel = channel;
     _isTuning = true;
     _hasFirstFrame = false;
     _errorKey = null;
     _fallbackLevel = 0;
     _isRecovering = false;
-    _recordRecent(channel);
     notifyListeners();
 
     LiveTvPlaybackSession? newSession;
@@ -278,12 +278,22 @@ class LiveTvPlayerController extends ChangeNotifier {
       final activePlayer = await ensurePlayer();
       if (_disposed || generation != _tuneGeneration) return;
 
+      // Release the outgoing stream and server tuner BEFORE requesting the new
+      // channel so single-tuner DVRs and connection-capped proxies never reject
+      // channel switches with a busy-tuner error.
+      final previousSession = _session;
+      if (previousSession != null) {
+        _session = null;
+        _stopHeartbeats();
+        await _stopOutgoingStream(activePlayer);
+        await _sendStoppedTimeline(previousSession).timeout(const Duration(seconds: 2), onTimeout: () {});
+        if (_disposed || generation != _tuneGeneration) return;
+      }
+
       newSession = await _startSession(channel, multiServer);
       if (newSession == null) {
         if (_disposed || generation != _tuneGeneration) return;
-        _isTuning = false;
-        _errorKey = 'failedToStartChannel';
-        notifyListeners();
+        _failTune('failedToStartChannel');
         return;
       }
 
@@ -296,25 +306,31 @@ class LiveTvPlayerController extends ChangeNotifier {
       if (streamUrl == null || _disposed || generation != _tuneGeneration) {
         unawaited(newSession.discard());
         if (!_disposed && generation == _tuneGeneration) {
-          _isTuning = false;
-          _errorKey = 'failedToBuildStreamUrl';
-          notifyListeners();
+          _failTune('failedToBuildStreamUrl');
         }
         return;
       }
 
-      final previousSession = _session;
-      _stopHeartbeats();
-      if (previousSession != null) {
-        unawaited(_sendStoppedTimeline(previousSession));
+      try {
+        await activePlayer.setProperty('force-seekable', 'no');
+      } catch (_) {
+        // Non-mpv backends ignore mpv-specific properties.
       }
 
+      await activePlayer.open(Media(streamUrl, headers: const {'Accept-Language': 'en'}), isLive: true, play: true);
+      if (_disposed || generation != _tuneGeneration) {
+        unawaited(newSession.discard());
+        return;
+      }
+
+      if (!sameChannel && outgoingChannel != null) {
+        _previousChannel = outgoingChannel;
+      }
       _session = newSession;
+      _currentChannel = channel;
+      _tuningChannel = null;
       _playbackStartTime = DateTime.now();
-
-      await activePlayer.open(Media(streamUrl), isLive: true, play: true);
-      if (_disposed || generation != _tuneGeneration) return;
-
+      await _recordRecent(channel);
       _startHeartbeats(newSession, generation);
       notifyListeners();
     } catch (e, stackTrace) {
@@ -324,10 +340,30 @@ class LiveTvPlayerController extends ChangeNotifier {
         unawaited(orphan.discard());
       }
       if (!_disposed && generation == _tuneGeneration) {
-        _isTuning = false;
-        _errorKey = 'liveStreamFailed';
-        notifyListeners();
+        _failTune('liveStreamFailed');
       }
+    }
+  }
+
+  void _failTune(String key) {
+    _tuningChannel = null;
+    _isTuning = false;
+    _errorKey = key;
+    _errorSequence++;
+    notifyListeners();
+  }
+
+  Future<void> _stopOutgoingStream(Player activePlayer) async {
+    try {
+      if (activePlayer is PlayerNative) {
+        // `command(['stop'])` drops the HTTP stream immediately without calling
+        // `setVisible(false)`, keeping the native surface ready for the next open.
+        await activePlayer.command(['stop']);
+      } else {
+        await activePlayer.stop();
+      }
+    } catch (e) {
+      appLogger.d('Live TV: failed to stop outgoing stream cleanly', error: e);
     }
   }
 
@@ -378,7 +414,7 @@ class LiveTvPlayerController extends ChangeNotifier {
         return;
       }
       _session = recovered;
-      await activePlayer.open(Media(url), isLive: true, play: true);
+      await activePlayer.open(Media(url, headers: const {'Accept-Language': 'en'}), isLive: true, play: true);
     } catch (e) {
       appLogger.w('Live TV stream recovery failed', error: e);
     } finally {
@@ -428,7 +464,7 @@ class LiveTvPlayerController extends ChangeNotifier {
     }
   }
 
-  void _recordRecent(LiveTvChannel channel) {
+  Future<void> _recordRecent(LiveTvChannel channel) async {
     final key = liveTvChannelScopeKey(channel);
     _recentScopeKeys.remove(key);
     _recentScopeKeys.insert(0, key);
@@ -437,7 +473,7 @@ class LiveTvPlayerController extends ChangeNotifier {
     }
     final store = _historyStore;
     if (store != null) {
-      unawaited(store.recordChannelWatched(key));
+      await store.recordChannelWatched(key);
     }
   }
 

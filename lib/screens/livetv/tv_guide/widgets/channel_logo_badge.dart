@@ -30,7 +30,7 @@ class ChannelLogoBadge extends StatelessWidget {
     return Container(
       width: width,
       height: height,
-      decoration: const BoxDecoration(color: Color(0xFF1E293B), borderRadius: BorderRadius.all(Radius.circular(6))),
+      decoration: const BoxDecoration(color: Color(0xFF1C1C1F), borderRadius: BorderRadius.all(Radius.circular(6))),
       clipBehavior: Clip.antiAlias,
       alignment: Alignment.center,
       child: thumb != null && thumb.isNotEmpty && client != null

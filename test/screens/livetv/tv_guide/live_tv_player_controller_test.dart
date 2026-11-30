@@ -182,4 +182,85 @@ void main() {
       },
     );
   });
+
+  test(
+    'releases outgoing single-tuner session before tuning next channel and preserves currentChannel on failure',
+    () async {
+      final channels = [
+        _channel('ch-1', '1', 'News 1'),
+        _channel('ch-2', '2', 'Sports 2'),
+        _channel('ch-3', '3', 'Broken 3'),
+      ];
+      final events = <String>[];
+      var tunerInUse = false;
+
+      await withMockPlayerChannels(
+        methodChannelName: 'com.plezy/exo_player',
+        eventChannelName: 'com.plezy/exo_player/events',
+        methodHandler: (MethodCall call) async {
+          if (call.method == 'stop') events.add('player:stop');
+          if (call.method == 'open') events.add('player:open');
+          return call.method == 'initialize' ? true : null;
+        },
+        testBody: () async {
+          final controller = LiveTvPlayerController(
+            playerFactory: ({required useExoPlayer, required hardwareDecoding}) => PlayerAndroid(),
+            sessionStarterOverride: (channel) async {
+              events.add('tune:${channel.key}');
+              if (channel.key == 'ch-3') return null; // Simulate tune error
+              // Single-tuner enforcement: refuse if previous session was not stopped first!
+              if (tunerInUse) return null;
+              tunerInUse = true;
+              return _SingleTunerSession(
+                channel.key,
+                onStopped: () {
+                  events.add('stopped:${channel.key}');
+                  tunerInUse = false;
+                },
+              );
+            },
+            manageCoordinator: false,
+          );
+
+          try {
+            await controller.tuneChannel(channels[0]);
+            expect(controller.currentChannel?.key, 'ch-1');
+
+            // Switching to ch-2 must stop player & send stopped timeline BEFORE tuning ch-2.
+            await controller.tuneChannel(channels[1]);
+            expect(controller.currentChannel?.key, 'ch-2');
+            expect(events.indexOf('stopped:ch-1'), lessThan(events.indexOf('tune:ch-2')));
+            expect(events.indexOf('player:stop'), lessThan(events.indexOf('tune:ch-2')));
+
+            // Failed tune must NOT overwrite currentChannel and must increment errorSequence.
+            final seqBefore = controller.errorSequence;
+            await controller.tuneChannel(channels[2]);
+            expect(controller.currentChannel?.key, 'ch-2');
+            expect(controller.tuningChannel, isNull);
+            expect(controller.errorKey, 'failedToStartChannel');
+            expect(controller.errorSequence, seqBefore + 1);
+          } finally {
+            await controller.shutdown();
+          }
+        },
+      );
+    },
+  );
+}
+
+class _SingleTunerSession extends _FakeLiveSession {
+  final void Function() onStopped;
+
+  _SingleTunerSession(super.channelKey, {required this.onStopped});
+
+  @override
+  Future<LiveTimelineUpdate?> reportTimeline({
+    required String state,
+    required int positionMs,
+    required int durationMs,
+  }) async {
+    await super.reportTimeline(state: state, positionMs: positionMs, durationMs: durationMs);
+    if (state == 'stopped') onStopped();
+    return null;
+  }
 }

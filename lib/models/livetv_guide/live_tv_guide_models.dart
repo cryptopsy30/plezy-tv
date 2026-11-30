@@ -44,20 +44,20 @@ class LiveTvGuideGroup {
   });
 }
 
-/// Visual tokens for the dark slate translucent Live TV guide & overlays.
+/// Visual tokens aligned with Plezy's monochrome black / OLED theme.
 abstract final class LiveTvGuidePalette {
-  static const Color backdrop = Color(0xFF0A0E17);
-  static const Color surface = Color(0xFF111827);
-  static const Color surfaceElevated = Color(0xFF1A2333);
-  static const Color cellDefault = Color(0xFF141C2B);
-  static const Color cellCurrent = Color(0xFF1B273D);
-  static const Color cellFocused = Color(0xFF1E3A5F);
-  static const Color accent = Color(0xFF38BDF8);
-  static const Color liveRed = Color(0xFFE11D48);
-  static const Color borderSubtle = Color(0x2EFFFFFF);
-  static const Color textPrimary = Color(0xFFF8FAFC);
-  static const Color textSecondary = Color(0xFF94A3B8);
-  static const Color textMuted = Color(0xFF64748B);
+  static const Color backdrop = Color(0xFF000000);
+  static const Color surface = Color(0xFF0D0D0F);
+  static const Color surfaceElevated = Color(0xFF1A1A1D);
+  static const Color cellDefault = Color(0xFF0E0E10);
+  static const Color cellCurrent = Color(0xFF18181B);
+  static const Color cellFocused = Color(0xFF27272B);
+  static const Color accent = Color(0xFFEDEDED);
+  static const Color liveRed = Color(0xFFE53935);
+  static const Color borderSubtle = Color(0x1FFFFFFF);
+  static const Color textPrimary = Color(0xFFEDEDED);
+  static const Color textSecondary = Color(0x99EDEDED);
+  static const Color textMuted = Color(0x66EDEDED);
 
   static Color scrim(double opacity) => backdrop.withValues(alpha: opacity.clamp(0.4, 0.96));
 }

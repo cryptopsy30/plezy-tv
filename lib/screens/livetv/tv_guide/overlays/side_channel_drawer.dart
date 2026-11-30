@@ -187,7 +187,7 @@ class _SideChannelDrawerState extends State<SideChannelDrawer> {
             Container(
               width: groupsWidth,
               decoration: const BoxDecoration(
-                color: Color(0x66060A12),
+                color: Color(0x88000000),
                 border: Border(right: BorderSide(color: LiveTvGuidePalette.borderSubtle)),
               ),
               child: SafeArea(
@@ -370,7 +370,7 @@ class _SideChannelDrawerState extends State<SideChannelDrawer> {
           color: focused
               ? LiveTvGuidePalette.cellFocused
               : playing
-              ? const Color(0x4438BDF8)
+              ? const Color(0x28FFFFFF)
               : Colors.transparent,
           border: focused
               ? const Border.fromBorderSide(BorderSide(color: LiveTvGuidePalette.accent, width: 1.5))

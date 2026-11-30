@@ -12,6 +12,7 @@ import '../../../models/livetv_guide/live_tv_guide_models.dart';
 import '../../../mpv/mpv.dart';
 import '../../../providers/multi_server_provider.dart';
 import '../../../services/livetv/live_tv_history_store.dart';
+import '../../../utils/snackbar_helper.dart';
 import 'controllers/live_tv_guide_controller.dart';
 import 'controllers/live_tv_player_controller.dart';
 import 'overlays/bottom_info_bar.dart';
@@ -50,6 +51,7 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
   bool _sidebarExpanded = false;
   Timer? _autoPreviewTimer;
   Timer? _epgRefreshTimer;
+  int _lastShownErrorSeq = 0;
   bool _exiting = false;
 
   @override
@@ -108,6 +110,15 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
 
   void _onStateChanged() {
     if (!mounted) return;
+    if (_player.errorSequence > _lastShownErrorSeq && _player.errorKey != null) {
+      _lastShownErrorSeq = _player.errorSequence;
+      final message = switch (_player.errorKey) {
+        'failedToStartChannel' => t.liveTv.failedToStartChannel,
+        'failedToBuildStreamUrl' => t.liveTv.failedToBuildStreamUrl,
+        _ => t.liveTv.liveStreamFailed,
+      };
+      showErrorSnackBar(context, message);
+    }
     setState(() {});
     if (_guide.mode == LiveTvOverlayMode.fullscreen) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -162,7 +173,7 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
 
   void _handlePreviewSelectChannel(LiveTvChannel channel) {
     final multiServer = context.read<MultiServerProvider?>();
-    if (_guide.shouldExpandToFullscreenOnPreviewOk(channel, _player.currentChannel)) {
+    if (_guide.shouldExpandToFullscreenOnPreviewOk(channel, _player.currentChannel) && _player.errorKey == null) {
       final isSame =
           _player.currentChannel != null &&
           liveTvChannelScopeKey(_player.currentChannel!) == liveTvChannelScopeKey(channel);
@@ -192,7 +203,7 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
     final isSame =
         _player.currentChannel != null &&
         liveTvChannelScopeKey(_player.currentChannel!) == liveTvChannelScopeKey(channel);
-    if (!isSame) {
+    if (!isSame || _player.errorKey != null) {
       unawaited(_player.tuneChannel(channel, multiServer: multiServer, showBanner: true));
     }
     _guide.enterFullscreen();
@@ -325,7 +336,11 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
       recentScopeKeys: _player.recentScopeKeys,
     );
     final visibleChannels = _activeChannels;
-    final recentChannels = _guide.resolveRecentChannels(_player.recentScopeKeys);
+    final currentKey = _player.currentChannel == null ? null : liveTvChannelScopeKey(_player.currentChannel!);
+    final recentChannels = _guide
+        .resolveRecentChannels(_player.recentScopeKeys)
+        .where((ch) => currentKey == null || liveTvChannelScopeKey(ch) != currentKey)
+        .toList(growable: false);
     final displayChannel = _player.displayChannel;
 
     // Persistent video widget mounted once inside the Stack so Android & Windows
@@ -426,6 +441,7 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                     onOpenSideChannelList: _guide.openSideChannelList,
                     onOpenPreviewGuide: _guide.enterPreviewGuide,
                     onOpenQuickSettings: _guide.openQuickSettings,
+                    onExitLiveTv: () => unawaited(_exitLiveTv()),
                     onShiftTimeHours: (hours) {
                       if (multiServer != null) unawaited(_guide.shiftTimeWindow(hours, multiServer));
                     },
@@ -482,6 +498,7 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                     onOpenSideChannelList: _guide.openSideChannelList,
                     onToggleMute: () => unawaited(_player.toggleMute()),
                     onOpenQuickSettings: _guide.openQuickSettings,
+                    onExitLiveTv: () => unawaited(_exitLiveTv()),
                     onClose: _guide.enterFullscreen,
                   ),
                 ),

@@ -34,6 +34,7 @@ class BottomInfoBar extends StatefulWidget {
   final VoidCallback onOpenSideChannelList;
   final VoidCallback onToggleMute;
   final VoidCallback onOpenQuickSettings;
+  final VoidCallback onExitLiveTv;
   final VoidCallback onClose;
 
   const BottomInfoBar({
@@ -55,6 +56,7 @@ class BottomInfoBar extends StatefulWidget {
     required this.onOpenSideChannelList,
     required this.onToggleMute,
     required this.onOpenQuickSettings,
+    required this.onExitLiveTv,
     required this.onClose,
   });
 
@@ -121,6 +123,11 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
       icon: Symbols.tune_rounded,
       label: t.liveTvGuide.quickSettings,
       onPressed: widget.onOpenQuickSettings,
+    ),
+    _QuickActionItem(
+      icon: Symbols.exit_to_app_rounded,
+      label: t.liveTvGuide.exitLiveTv,
+      onPressed: widget.onExitLiveTv,
     ),
   ];
 
@@ -256,7 +263,7 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                 decoration: const BoxDecoration(
-                                  color: Color(0x3338BDF8),
+                                  color: Color(0x24FFFFFF),
                                   borderRadius: BorderRadius.all(Radius.circular(4)),
                                 ),
                                 child: Text(

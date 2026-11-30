@@ -31,6 +31,7 @@ class TransparentEpgOverlay extends StatefulWidget {
   final VoidCallback onOpenSideChannelList;
   final VoidCallback onOpenPreviewGuide;
   final VoidCallback onOpenQuickSettings;
+  final VoidCallback onExitLiveTv;
   final ValueChanged<int> onShiftTimeHours;
   final VoidCallback onJumpToNow;
 
@@ -50,6 +51,7 @@ class TransparentEpgOverlay extends StatefulWidget {
     required this.onOpenSideChannelList,
     required this.onOpenPreviewGuide,
     required this.onOpenQuickSettings,
+    required this.onExitLiveTv,
     required this.onShiftTimeHours,
     required this.onJumpToNow,
   });
@@ -156,6 +158,32 @@ class _TransparentEpgOverlayState extends State<TransparentEpgOverlay> {
                     icon: Symbols.tune_rounded,
                     tooltip: t.liveTvGuide.quickSettings,
                     onTap: widget.onOpenQuickSettings,
+                  ),
+                  const SizedBox(width: 8),
+                  GestureDetector(
+                    onTap: widget.onExitLiveTv,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                      decoration: const BoxDecoration(
+                        color: Color(0x28FFFFFF),
+                        borderRadius: BorderRadius.all(Radius.circular(8)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const AppIcon(Symbols.arrow_back_rounded, size: 16, color: LiveTvGuidePalette.textPrimary),
+                          const SizedBox(width: 6),
+                          Text(
+                            t.liveTvGuide.exitLiveTv,
+                            style: const TextStyle(
+                              color: LiveTvGuidePalette.textPrimary,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                   const SizedBox(width: 14),
                   const SystemClock(

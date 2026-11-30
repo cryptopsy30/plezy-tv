@@ -184,7 +184,7 @@ class _PreviewGuideOverlayState extends State<PreviewGuideOverlay> {
               height: double.infinity,
               padding: EdgeInsets.only(left: safe.left, top: safe.top, bottom: safe.bottom),
               decoration: const BoxDecoration(
-                color: Color(0xFA090D16),
+                color: Color(0xFA08080A),
                 border: Border(right: BorderSide(color: LiveTvGuidePalette.borderSubtle)),
               ),
               child: Column(
@@ -227,7 +227,7 @@ class _PreviewGuideOverlayState extends State<PreviewGuideOverlay> {
                               color: focused
                                   ? LiveTvGuidePalette.cellFocused
                                   : selected
-                                  ? const Color(0x3338BDF8)
+                                  ? const Color(0x22FFFFFF)
                                   : Colors.transparent,
                               border: Border(
                                 left: BorderSide(
@@ -330,7 +330,7 @@ class _PreviewGuideOverlayState extends State<PreviewGuideOverlay> {
                                       child: Container(
                                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                         decoration: const BoxDecoration(
-                                          color: Color(0xCC0A0E17),
+                                          color: Color(0xCC000000),
                                           borderRadius: BorderRadius.all(Radius.circular(4)),
                                         ),
                                         child: Row(
@@ -365,7 +365,7 @@ class _PreviewGuideOverlayState extends State<PreviewGuideOverlay> {
                                         child: Container(
                                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                                           decoration: const BoxDecoration(
-                                            color: Color(0xCC0A0E17),
+                                            color: Color(0xCC000000),
                                             borderRadius: BorderRadius.all(Radius.circular(6)),
                                           ),
                                           alignment: Alignment.center,
@@ -462,12 +462,40 @@ class _PreviewGuideOverlayState extends State<PreviewGuideOverlay> {
         Row(
           children: [
             GestureDetector(
-              onTap: () => widget.onSidebarExpandedChanged(!widget.sidebarExpanded),
+              onTap: widget.onExitLiveTv,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                 decoration: const BoxDecoration(
                   color: LiveTvGuidePalette.surfaceElevated,
-                  borderRadius: BorderRadius.all(Radius.circular(6)),
+                  borderRadius: BorderRadius.all(Radius.circular(8)),
+                  border: Border.fromBorderSide(BorderSide(color: LiveTvGuidePalette.borderSubtle)),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const AppIcon(Symbols.arrow_back_rounded, size: 16, color: LiveTvGuidePalette.textPrimary),
+                    const SizedBox(width: 6),
+                    Text(
+                      t.liveTvGuide.exitLiveTv,
+                      style: const TextStyle(
+                        color: LiveTvGuidePalette.textPrimary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            GestureDetector(
+              onTap: () => widget.onSidebarExpandedChanged(!widget.sidebarExpanded),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: const BoxDecoration(
+                  color: LiveTvGuidePalette.surfaceElevated,
+                  borderRadius: BorderRadius.all(Radius.circular(8)),
+                  border: Border.fromBorderSide(BorderSide(color: LiveTvGuidePalette.borderSubtle)),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -489,18 +517,6 @@ class _PreviewGuideOverlayState extends State<PreviewGuideOverlay> {
             const Spacer(),
             const SystemClock(
               style: TextStyle(color: LiveTvGuidePalette.textPrimary, fontSize: 15, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(width: 12),
-            GestureDetector(
-              onTap: widget.onExitLiveTv,
-              child: Container(
-                padding: const EdgeInsets.all(6),
-                decoration: const BoxDecoration(
-                  color: LiveTvGuidePalette.surfaceElevated,
-                  borderRadius: BorderRadius.all(Radius.circular(8)),
-                ),
-                child: const AppIcon(Symbols.close_rounded, size: 16, color: LiveTvGuidePalette.textSecondary),
-              ),
             ),
           ],
         ),
@@ -533,7 +549,7 @@ class _PreviewGuideOverlayState extends State<PreviewGuideOverlay> {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                   decoration: const BoxDecoration(
-                    color: Color(0x3338BDF8),
+                    color: Color(0x24FFFFFF),
                     borderRadius: BorderRadius.all(Radius.circular(4)),
                   ),
                   child: Text(

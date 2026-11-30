@@ -24,7 +24,7 @@ class ZapBannerOverlay extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
         constraints: const BoxConstraints(maxWidth: 680),
         decoration: const BoxDecoration(
-          color: Color(0xDB0E131D),
+          color: Color(0xE008080A),
           borderRadius: BorderRadius.all(Radius.circular(14)),
           border: Border.fromBorderSide(BorderSide(color: LiveTvGuidePalette.accent, width: 1.5)),
         ),
@@ -67,7 +67,7 @@ class ZapBannerOverlay extends StatelessWidget {
                           margin: const EdgeInsets.only(left: 8),
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                           decoration: const BoxDecoration(
-                            color: Color(0x3338BDF8),
+                            color: Color(0x24FFFFFF),
                             borderRadius: BorderRadius.all(Radius.circular(4)),
                           ),
                           child: Text(

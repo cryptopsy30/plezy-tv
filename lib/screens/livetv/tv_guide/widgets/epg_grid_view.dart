@@ -344,7 +344,7 @@ class _EpgGridViewState extends State<EpgGridView> {
                           child: Container(
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                             decoration: const BoxDecoration(
-                              color: Color(0x3338BDF8),
+                              color: Color(0x24FFFFFF),
                               borderRadius: BorderRadius.all(Radius.circular(6)),
                             ),
                             alignment: Alignment.center,
