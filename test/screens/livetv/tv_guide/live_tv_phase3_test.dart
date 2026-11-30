@@ -207,6 +207,7 @@ void main() {
 
   group('LiveTvPlayerController Hybrid Timeshift', () {
     test('uses server CaptureBuffer when available and seeks/jumps back to live edge', () async {
+      var fakeNow = DateTime.fromMillisecondsSinceEpoch(1_700_000_300_000);
       final store = await LiveTvHistoryStore.load();
       final buffer = const CaptureBuffer(startedAt: 1_700_000_000, seekStartSeconds: 0, seekEndSeconds: 300);
       final session = _Phase3MockSession(initialBuffer: buffer);
@@ -216,27 +217,40 @@ void main() {
         playerFactory: ({required useExoPlayer, required hardwareDecoding}) => PlayerWindows(),
         sessionStarterOverride: (_) async => session,
         manageCoordinator: false,
+        now: () => fakeNow,
       );
       addTearDown(controller.dispose);
 
       await controller.tuneChannel(_sampleChannel());
       expect(controller.hasServerCaptureBuffer, isTrue);
       expect(controller.isAtLiveEdge, isTrue);
+      expect(controller.behindLiveSeconds, 0);
       expect(recordedProps['force-seekable'], 'no');
       expect(recordedProps['cache'], 'yes');
       expect(int.tryParse(recordedProps['demuxer-max-bytes'] ?? ''), greaterThan(0));
 
-      // Seek 120 seconds behind live edge (epoch 1_700_000_180 -> offset 180s).
-      final ok = await controller.seekToEpoch(1_700_000_180);
+      // Watching live while time advances between 10s heartbeats must stay pinned
+      // at the live edge (100%) instead of sawtoothing full <-> almost-full.
+      fakeNow = fakeNow.add(const Duration(seconds: 6));
+      final liveEnd = controller.effectiveCaptureBuffer!.seekableEndEpoch;
+      expect(liveEnd, 1_700_000_306);
+      expect(controller.epochForPosition(Duration.zero), liveEnd);
+      expect(controller.isAtLiveEdge, isTrue);
+      expect(controller.behindLiveSeconds, 0);
+
+      // Seek 120 seconds behind live edge (epoch 1_700_000_186 -> offset 186s).
+      final ok = await controller.seekToEpoch(1_700_000_186);
       expect(ok, isTrue);
-      expect(session.requestedOffsets.last, 180);
+      expect(session.requestedOffsets.last, 186);
       expect(controller.isAtLiveEdge, isFalse);
       expect(controller.behindLiveSeconds, closeTo(120, 2));
 
-      // Jump back to live edge requests offsetSeconds == null.
+      // Jump back to live edge requests offsetSeconds == null and re-pins to 100%.
       await controller.jumpToLive();
       expect(session.requestedOffsets.last, isNull);
       expect(controller.isAtLiveEdge, isTrue);
+      expect(controller.behindLiveSeconds, 0);
+      expect(controller.epochForPosition(Duration.zero), controller.effectiveCaptureBuffer!.seekableEndEpoch);
     });
 
     test('tracks local pause/rewind offset when no CaptureBuffer exists and persists cache cap', () async {

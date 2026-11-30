@@ -55,8 +55,12 @@ class LiveTvPlayerController extends ChangeNotifier {
   // Hybrid timeshift state: Plex CaptureBuffer when available, plus memory-capped
   // local demuxer cache tracking when pausing/rewinding streams without server buffer.
   CaptureBuffer? _captureBuffer;
+  DateTime? _captureBufferReceivedAt;
   double? _streamStartEpoch;
-  bool _atLiveEdge = true;
+  // Only true after the viewer explicitly pauses or seeks backward; normal HLS
+  // segment buffering (5-20s behind the server's newest encoded segment) must
+  // stay pinned to the live edge so the timeline bar never sawtooths.
+  bool _userTimeShifted = false;
   bool _isPaused = false;
   DateTime? _localPausedAt;
   int _localBehindLiveSeconds = 0;
@@ -137,16 +141,36 @@ class LiveTvPlayerController extends ChangeNotifier {
   bool get isPlaying => !_isPaused && (_player?.state.playing ?? true);
   bool get isPaused => _isPaused;
   CaptureBuffer? get captureBuffer => _captureBuffer;
+
+  /// Smoothly extrapolated [CaptureBuffer] whose live edge advances between
+  /// 10-second timeline heartbeats so the scrubber window grows continuously
+  /// instead of jumping in 10-second steps.
+  CaptureBuffer? get effectiveCaptureBuffer {
+    final raw = _captureBuffer;
+    if (raw == null) return null;
+    final receivedAt = _captureBufferReceivedAt;
+    if (receivedAt == null) return raw;
+    final elapsedSeconds = (_now().difference(receivedAt).inMilliseconds / 1000.0).clamp(0.0, 12.0);
+    return CaptureBuffer(
+      startedAt: raw.startedAt,
+      seekStartSeconds: raw.seekStartSeconds,
+      seekEndSeconds: raw.seekEndSeconds + elapsedSeconds,
+    );
+  }
+
   bool get hasServerCaptureBuffer => _captureBuffer != null && (_session?.canTimeShift ?? false);
-  bool get isAtLiveEdge => _atLiveEdge && !_isPaused && behindLiveSeconds <= liveEdgeThresholdSeconds;
+  bool get isAtLiveEdge => !_userTimeShifted && !_isPaused;
   int get timeshiftCacheMb => _timeshiftCacheMb;
   int get maxAllowedTimeshiftCacheMb =>
       (DevicePerformance.isLowEndHardware || !PlatformDetector.isDesktopOS()) ? lowEndTimeshiftCacheCapMb : 512;
 
   /// Seconds behind the live edge (from Plex CaptureBuffer when available,
   /// otherwise estimated from local pause/rewind offset in the demuxer cache).
+  /// Returns 0 while watching live so normal HLS segment latency never flickers
+  /// the LIVE badge or Go to Live button.
   int get behindLiveSeconds {
-    final buffer = _captureBuffer;
+    if (!_userTimeShifted && !_isPaused) return 0;
+    final buffer = effectiveCaptureBuffer;
     if (buffer != null) {
       final currentEpoch = epochForPosition(_player?.state.position ?? Duration.zero);
       final delta = buffer.seekableEndEpoch - currentEpoch;
@@ -156,12 +180,24 @@ class LiveTvPlayerController extends ChangeNotifier {
     return (_localBehindLiveSeconds + (activePause > 0 ? activePause : 0)).clamp(0, 86400);
   }
 
-  /// Map a player [position] to an absolute epoch second using the calibrated
-  /// playback-stream origin when available, matching Plezy's `LiveTimelineBar`.
+  /// Map a player [position] to an absolute epoch second.
+  ///
+  /// When watching live (not paused or user-rewound), pins cleanly to the live
+  /// edge so periodic HLS buffer updates cannot make the scrubber jump backward
+  /// and forward between full and almost-full.
   int epochForPosition(Duration position) {
-    final origin = _streamStartEpoch ?? _captureBuffer?.seekableEndEpoch.toDouble();
+    final buffer = effectiveCaptureBuffer;
+    if (!_userTimeShifted && !_isPaused) {
+      if (buffer != null) return buffer.seekableEndEpoch;
+      return _now().millisecondsSinceEpoch ~/ 1000;
+    }
+    final origin = _streamStartEpoch ?? buffer?.seekableEndEpoch.toDouble();
     if (origin != null) {
-      return (origin + position.inSeconds).round();
+      final rawEpoch = (origin + position.inSeconds).round();
+      if (buffer != null) {
+        return rawEpoch.clamp(buffer.seekableStartEpoch, buffer.seekableEndEpoch);
+      }
+      return rawEpoch;
     }
     return (_now().millisecondsSinceEpoch ~/ 1000) - behindLiveSeconds;
   }
@@ -301,7 +337,7 @@ class LiveTvPlayerController extends ChangeNotifier {
   void _syncPauseTracking(bool paused) {
     if (paused) {
       _isPaused = true;
-      _atLiveEdge = false;
+      _userTimeShifted = true;
       _localPausedAt ??= _now();
     } else {
       if (_localPausedAt != null && _captureBuffer == null) {
@@ -317,8 +353,9 @@ class LiveTvPlayerController extends ChangeNotifier {
 
   void _resetTimeshiftState({CaptureBuffer? initialBuffer}) {
     _captureBuffer = initialBuffer;
+    _captureBufferReceivedAt = initialBuffer == null ? null : _now();
     _streamStartEpoch = initialBuffer?.seekableEndEpoch.toDouble();
-    _atLiveEdge = true;
+    _userTimeShifted = false;
     _isPaused = false;
     _localPausedAt = null;
     _localBehindLiveSeconds = 0;
@@ -364,7 +401,7 @@ class LiveTvPlayerController extends ChangeNotifier {
   /// Seek to an absolute [targetEpochSeconds] inside the server [CaptureBuffer].
   Future<bool> seekToEpoch(int targetEpochSeconds) async {
     final session = _session;
-    final buffer = _captureBuffer;
+    final buffer = effectiveCaptureBuffer;
     final activePlayer = _player;
     if (_disposed || session == null || buffer == null || activePlayer == null || !session.canTimeShift) {
       return false;
@@ -384,7 +421,7 @@ class LiveTvPlayerController extends ChangeNotifier {
     if (_disposed || !identical(_session, session)) return false;
 
     _streamStartEpoch = nearLiveEdge ? buffer.seekableEndEpoch.toDouble() : clampedEpoch.toDouble();
-    _atLiveEdge = nearLiveEdge;
+    _userTimeShifted = !nearLiveEdge;
     _isPaused = false;
     _localPausedAt = null;
     _localBehindLiveSeconds = 0;
@@ -396,7 +433,7 @@ class LiveTvPlayerController extends ChangeNotifier {
   /// when available, falling back to the local mpv demuxer ring buffer.
   Future<void> seekRelative(int deltaSeconds) async {
     if (_disposed || deltaSeconds == 0) return;
-    final buffer = _captureBuffer;
+    final buffer = effectiveCaptureBuffer;
     if (buffer != null && (_session?.canTimeShift ?? false)) {
       final current = epochForPosition(_player?.state.position ?? Duration.zero);
       await seekToEpoch((current + deltaSeconds).clamp(buffer.seekableStartEpoch, buffer.seekableEndEpoch));
@@ -413,7 +450,7 @@ class LiveTvPlayerController extends ChangeNotifier {
       _localPausedAt = _now();
     }
     _localBehindLiveSeconds = (_localBehindLiveSeconds - deltaSeconds).clamp(0, 600);
-    _atLiveEdge = !_isPaused && _localBehindLiveSeconds <= 2;
+    _userTimeShifted = _isPaused || _localBehindLiveSeconds > 2;
     notifyListeners();
     try {
       await activePlayer.command(['seek', deltaSeconds.toString(), 'relative']);
@@ -425,7 +462,7 @@ class LiveTvPlayerController extends ChangeNotifier {
   /// Jump directly back to the live edge (server CaptureBuffer or local cache).
   Future<void> jumpToLive() async {
     if (_disposed) return;
-    final buffer = _captureBuffer;
+    final buffer = effectiveCaptureBuffer;
     if (buffer != null && (_session?.canTimeShift ?? false)) {
       await seekToEpoch(buffer.seekableEndEpoch);
       return;
@@ -436,7 +473,7 @@ class LiveTvPlayerController extends ChangeNotifier {
     _isPaused = false;
     _localPausedAt = null;
     _localBehindLiveSeconds = 0;
-    _atLiveEdge = true;
+    _userTimeShifted = false;
     notifyListeners();
 
     try {
@@ -747,8 +784,11 @@ class LiveTvPlayerController extends ChangeNotifier {
       final buffer = update.captureBuffer;
       if (buffer != null) {
         _captureBuffer = buffer;
+        _captureBufferReceivedAt = _now();
         _streamStartEpoch ??= buffer.seekableEndEpoch.toDouble();
-        _atLiveEdge = !_isPaused && behindLiveSeconds <= liveEdgeThresholdSeconds;
+        if (_userTimeShifted && !_isPaused && behindLiveSeconds <= 2) {
+          _userTimeShifted = false;
+        }
       }
       notifyListeners();
     } catch (e) {

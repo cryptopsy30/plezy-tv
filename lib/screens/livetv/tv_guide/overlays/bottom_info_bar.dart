@@ -129,10 +129,14 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
 
   bool get _showDesktopVolumeSlider => PlatformDetector.isDesktopOS() && widget.volumeController != null;
 
+  bool get _hasUsableTimelineScrubber =>
+      widget.captureBuffer != null &&
+      widget.captureBuffer!.seekableDurationSeconds >= 15 &&
+      widget.player != null &&
+      widget.epochForPosition != null;
+
   bool get _showTimeshiftRow =>
-      widget.onTogglePlayPause != null ||
-      widget.onSeekRelativeSeconds != null ||
-      (widget.captureBuffer != null && widget.player != null && widget.epochForPosition != null);
+      widget.onTogglePlayPause != null || widget.onSeekRelativeSeconds != null || _hasUsableTimelineScrubber;
 
   List<_QuickActionItem> _buildNavigationActions() => [
     _QuickActionItem(
@@ -536,10 +540,7 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (isCompact &&
-                          widget.captureBuffer != null &&
-                          widget.player != null &&
-                          widget.epochForPosition != null) ...[
+                      if (isCompact && _hasUsableTimelineScrubber) ...[
                         LiveTimelineBar(
                           player: widget.player!,
                           captureBuffer: widget.captureBuffer!,
@@ -636,9 +637,7 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
                                 onTap: () => widget.onSeekRelativeSeconds!(10),
                               ),
                             ],
-                            if (widget.captureBuffer != null &&
-                                widget.player != null &&
-                                widget.epochForPosition != null) ...[
+                            if (_hasUsableTimelineScrubber) ...[
                               const SizedBox(width: 10),
                               Expanded(
                                 child: LiveTimelineBar(

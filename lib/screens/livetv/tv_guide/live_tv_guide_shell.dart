@@ -846,7 +846,7 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                       accentColor: _guide.accentColor,
                       volumeController: _player.volumeController,
                       player: activePlayer,
-                      captureBuffer: _player.captureBuffer,
+                      captureBuffer: _player.effectiveCaptureBuffer,
                       epochForPosition: _player.epochForPosition,
                       isPaused: _player.isPaused,
                       isAtLiveEdge: _player.isAtLiveEdge,
