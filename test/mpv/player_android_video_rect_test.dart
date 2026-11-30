@@ -31,13 +31,7 @@ void main() {
           expect(player, isA<VideoRectSupport>());
           await player.setVideoRect(left: 40, top: 24, right: 680, bottom: 384, devicePixelRatio: 2.0);
           final call = calls.singleWhere((c) => c.method == 'setVideoRect');
-          expect(call.arguments, {
-            'left': 40,
-            'top': 24,
-            'right': 680,
-            'bottom': 384,
-            'devicePixelRatio': 2.0,
-          });
+          expect(call.arguments, {'left': 40, 'top': 24, 'right': 680, 'bottom': 384, 'devicePixelRatio': 2.0});
         } finally {
           await player.dispose();
         }
@@ -60,13 +54,7 @@ void main() {
           expect(player, isA<VideoRectSupport>());
           await player.setVideoRect(left: 0, top: 0, right: 1920, bottom: 1080, devicePixelRatio: 1.5);
           final call = calls.singleWhere((c) => c.method == 'setVideoRect');
-          expect(call.arguments, {
-            'left': 0,
-            'top': 0,
-            'right': 1920,
-            'bottom': 1080,
-            'devicePixelRatio': 1.5,
-          });
+          expect(call.arguments, {'left': 0, 'top': 0, 'right': 1920, 'bottom': 1080, 'devicePixelRatio': 1.5});
         } finally {
           await player.dispose();
         }

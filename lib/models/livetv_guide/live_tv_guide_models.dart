@@ -31,6 +31,9 @@ enum LiveTvOverlayMode {
 
   /// Remote control & keyboard action remapping overlay.
   remoteSettings,
+
+  /// Scheduled Plex DVR recordings & recording rules overlay.
+  recordings,
 }
 
 /// Configurable opening view when first entering the Live TV section.
@@ -239,6 +242,94 @@ class LiveTvSearchHit {
   final bool isLiveMatch;
 
   const LiveTvSearchHit({required this.channel, this.program, required this.isLiveMatch});
+}
+
+/// Persisted reminder or auto-switch alarm for an upcoming EPG airing.
+@immutable
+class LiveTvProgramReminder {
+  final String id;
+  final String channelScopeKey;
+  final String channelName;
+  final String? channelNumber;
+  final String programTitle;
+
+  /// Airing start time in epoch seconds.
+  final int beginsAt;
+
+  /// Optional airing end time in epoch seconds.
+  final int? endsAt;
+
+  /// When true, automatically tunes the channel after a 10-second countdown.
+  final bool autoSwitch;
+
+  const LiveTvProgramReminder({
+    required this.id,
+    required this.channelScopeKey,
+    required this.channelName,
+    this.channelNumber,
+    required this.programTitle,
+    required this.beginsAt,
+    this.endsAt,
+    this.autoSwitch = false,
+  });
+
+  /// Stable composite identifier linking an EPG cell to its reminder.
+  static String keyFor(String channelScopeKey, int beginsAt, String programTitle) =>
+      '$channelScopeKey::$beginsAt::${programTitle.trim().toLowerCase()}';
+
+  LiveTvProgramReminder copyWith({bool? autoSwitch}) => LiveTvProgramReminder(
+    id: id,
+    channelScopeKey: channelScopeKey,
+    channelName: channelName,
+    channelNumber: channelNumber,
+    programTitle: programTitle,
+    beginsAt: beginsAt,
+    endsAt: endsAt,
+    autoSwitch: autoSwitch ?? this.autoSwitch,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'channelScopeKey': channelScopeKey,
+    'channelName': channelName,
+    if (channelNumber != null) 'channelNumber': channelNumber,
+    'programTitle': programTitle,
+    'beginsAt': beginsAt,
+    if (endsAt != null) 'endsAt': endsAt,
+    'autoSwitch': autoSwitch,
+  };
+
+  static LiveTvProgramReminder? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final id = raw['id']?.toString().trim();
+    final channelScopeKey = raw['channelScopeKey']?.toString().trim();
+    final channelName = raw['channelName']?.toString().trim();
+    final programTitle = raw['programTitle']?.toString().trim();
+    final beginsAt = raw['beginsAt'] is num ? (raw['beginsAt'] as num).toInt() : int.tryParse('${raw['beginsAt']}');
+    if (id == null ||
+        id.isEmpty ||
+        channelScopeKey == null ||
+        channelScopeKey.isEmpty ||
+        channelName == null ||
+        channelName.isEmpty ||
+        programTitle == null ||
+        programTitle.isEmpty ||
+        beginsAt == null) {
+      return null;
+    }
+    final rawEndsAt = raw['endsAt'];
+    final endsAt = rawEndsAt is num ? rawEndsAt.toInt() : int.tryParse('$rawEndsAt');
+    return LiveTvProgramReminder(
+      id: id,
+      channelScopeKey: channelScopeKey,
+      channelName: channelName,
+      channelNumber: raw['channelNumber']?.toString(),
+      programTitle: programTitle,
+      beginsAt: beginsAt,
+      endsAt: endsAt,
+      autoSwitch: raw['autoSwitch'] == true,
+    );
+  }
 }
 
 /// Visual tokens aligned with Plezy's monochrome black / OLED theme.

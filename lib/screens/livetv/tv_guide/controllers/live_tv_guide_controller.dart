@@ -188,6 +188,13 @@ class LiveTvGuideController extends ChangeNotifier {
 
   void openRemoteSettings() => setMode(LiveTvOverlayMode.remoteSettings);
 
+  void openRecordings() {
+    if (_mode != LiveTvOverlayMode.recordings) {
+      _returnMode = _mode;
+    }
+    setMode(LiveTvOverlayMode.recordings);
+  }
+
   /// Handle hardware/remote Back button cleanly without accidentally killing the app.
   ///
   /// Returns `true` when the Back press should exit the Live TV shell back to Plezy Home.
@@ -200,6 +207,7 @@ class LiveTvGuideController extends ChangeNotifier {
         return false;
       case LiveTvOverlayMode.search:
       case LiveTvOverlayMode.quickSettings:
+      case LiveTvOverlayMode.recordings:
         _mode = _returnMode == LiveTvOverlayMode.previewGuide
             ? LiveTvOverlayMode.previewGuide
             : LiveTvOverlayMode.fullscreen;

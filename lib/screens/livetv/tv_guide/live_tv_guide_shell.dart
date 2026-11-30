@@ -8,12 +8,16 @@ import 'package:provider/provider.dart';
 import '../../../focus/dpad_navigator.dart';
 import '../../../focus/dpad_select_long_press_controller.dart';
 import '../../../i18n/strings.g.dart';
+import '../../../media/ids.dart';
+import '../../../media/media_server_client.dart';
 import '../../../models/livetv_channel.dart';
 import '../../../models/livetv_guide/live_tv_guide_models.dart';
+import '../../../models/livetv_program.dart';
 import '../../../mpv/mpv.dart';
 import '../../../providers/multi_server_provider.dart';
 import '../../../services/livetv/live_tv_history_store.dart';
 import '../../../services/livetv/live_tv_pip_controller.dart';
+import '../../../services/livetv/live_tv_reminder_service.dart';
 import '../../../services/livetv/live_tv_remote_mapper.dart';
 import '../../../services/sleep_timer_service.dart';
 import '../../../utils/platform_detector.dart';
@@ -21,13 +25,17 @@ import '../../../utils/snackbar_helper.dart';
 import '../../../widgets/system_clock.dart';
 import '../../../widgets/video_controls/widgets/performance_overlay/performance_overlay.dart';
 import '../../../widgets/video_controls/widgets/sleep_timer_content.dart';
+import '../livetv_recording_actions.dart';
 import 'controllers/live_tv_guide_controller.dart';
 import 'controllers/live_tv_player_controller.dart';
 import 'overlays/bottom_info_bar.dart';
 import 'overlays/group_manager_overlay.dart';
 import 'overlays/live_tv_search_overlay.dart';
 import 'overlays/preview_guide_overlay.dart';
+import 'overlays/program_action_sheet.dart';
 import 'overlays/quick_settings_drawer.dart';
+import 'overlays/recordings_overlay.dart';
+import 'overlays/reminder_banner_overlay.dart';
 import 'overlays/remote_settings_overlay.dart';
 import 'overlays/side_channel_drawer.dart';
 import 'overlays/transparent_epg_overlay.dart';
@@ -43,6 +51,7 @@ class LiveTvGuideShell extends StatefulWidget {
   final LiveTvGuideController? guideController;
   final LiveTvPlayerController? playerController;
   final LiveTvRemoteMapper? remoteMapper;
+  final LiveTvReminderService? reminderService;
 
   /// When true, this shell adopts ownership of provided [guideController] and
   /// [playerController] (used when expanding back out of in-app PiP).
@@ -54,6 +63,7 @@ class LiveTvGuideShell extends StatefulWidget {
     this.guideController,
     this.playerController,
     this.remoteMapper,
+    this.reminderService,
     this.adoptProvidedControllers = false,
     this.autoLoad = true,
   });
@@ -71,12 +81,17 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
   late LiveTvGuideController _guide;
   late LiveTvPlayerController _player;
   late LiveTvRemoteMapper _remoteMapper;
+  late LiveTvReminderService _reminders;
   bool _ownsGuide = false;
   bool _ownsPlayer = false;
   bool _ownsMapper = false;
+  bool _ownsReminders = false;
   bool _initialized = false;
   bool _sidebarExpanded = false;
   bool _handedOffToPip = false;
+  LiveTvChannel? _actionSheetChannel;
+  LiveTvProgram? _actionSheetProgram;
+  final Set<String> _dvrForbiddenServerIds = {};
   Timer? _autoPreviewTimer;
   Timer? _epgRefreshTimer;
   int _lastShownErrorSeq = 0;
@@ -96,10 +111,13 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
       _ownsPlayer = widget.adoptProvidedControllers;
       _remoteMapper = widget.remoteMapper ?? LiveTvRemoteMapper();
       _ownsMapper = widget.remoteMapper == null;
+      _reminders = widget.reminderService ?? LiveTvReminderService(onAutoSwitch: _handleAutoSwitchReminder);
+      _ownsReminders = widget.reminderService == null;
       _guide.addListener(_onStateChanged);
       _player.addListener(_onStateChanged);
+      _reminders.addListener(_onStateChanged);
       _initialized = true;
-      if (widget.adoptProvidedControllers && widget.remoteMapper == null) {
+      if (widget.adoptProvidedControllers && (widget.remoteMapper == null || widget.reminderService == null)) {
         unawaited(_loadRemoteMapperFromStore());
       }
       if (widget.autoLoad) {
@@ -115,10 +133,20 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
   Future<void> _loadRemoteMapperFromStore() async {
     final store = await LiveTvHistoryStore.load();
     if (!mounted) return;
-    final replacement = LiveTvRemoteMapper(historyStore: store);
-    if (_ownsMapper) _remoteMapper.dispose();
-    _remoteMapper = replacement;
-    _ownsMapper = true;
+    if (widget.remoteMapper == null) {
+      final replacement = LiveTvRemoteMapper(historyStore: store);
+      if (_ownsMapper) _remoteMapper.dispose();
+      _remoteMapper = replacement;
+      _ownsMapper = true;
+    }
+    if (widget.reminderService == null) {
+      final replacementReminders = LiveTvReminderService(historyStore: store, onAutoSwitch: _handleAutoSwitchReminder);
+      _reminders.removeListener(_onStateChanged);
+      if (_ownsReminders) _reminders.dispose();
+      _reminders = replacementReminders;
+      _ownsReminders = true;
+      _reminders.addListener(_onStateChanged);
+    }
     setState(() {});
   }
 
@@ -131,8 +159,12 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
     _ownsPlayer = widget.playerController == null || widget.adoptProvidedControllers;
     _remoteMapper = widget.remoteMapper ?? LiveTvRemoteMapper(historyStore: store);
     _ownsMapper = widget.remoteMapper == null;
+    _reminders =
+        widget.reminderService ?? LiveTvReminderService(historyStore: store, onAutoSwitch: _handleAutoSwitchReminder);
+    _ownsReminders = widget.reminderService == null;
     _guide.addListener(_onStateChanged);
     _player.addListener(_onStateChanged);
+    _reminders.addListener(_onStateChanged);
     setState(() => _initialized = true);
 
     if (widget.autoLoad) {
@@ -195,7 +227,9 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
     if (_initialized) {
       _guide.removeListener(_onStateChanged);
       _player.removeListener(_onStateChanged);
+      _reminders.removeListener(_onStateChanged);
       if (_ownsMapper) _remoteMapper.dispose();
+      if (_ownsReminders) _reminders.dispose();
       // Never shut down or dispose controllers handed off to in-app PiP!
       if (!_handedOffToPip) {
         if (_ownsPlayer) _player.dispose();
@@ -269,6 +303,13 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
       unawaited(_exitLiveTv());
       return;
     }
+    if (_actionSheetChannel != null && _actionSheetProgram != null) {
+      setState(() {
+        _actionSheetChannel = null;
+        _actionSheetProgram = null;
+      });
+      return;
+    }
     if (_guide.mode == LiveTvOverlayMode.previewGuide && _sidebarExpanded) {
       setState(() => _sidebarExpanded = false);
       return;
@@ -277,6 +318,103 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
     if (shouldExit) {
       unawaited(_exitLiveTv());
     }
+  }
+
+  void _handleAutoSwitchReminder(LiveTvProgramReminder reminder) {
+    if (!mounted) return;
+    _switchToReminder(reminder);
+  }
+
+  void _switchToReminder(LiveTvProgramReminder reminder) {
+    final target = _guide.allChannels.where((c) => liveTvChannelScopeKey(c) == reminder.channelScopeKey).firstOrNull;
+    unawaited(_reminders.cancelReminder(reminder.id));
+    if (target != null) {
+      _handleTuneAndFullscreen(target);
+    }
+  }
+
+  void _openProgramActionSheet(LiveTvChannel channel, LiveTvProgram program) {
+    setState(() {
+      _actionSheetChannel = channel;
+      _actionSheetProgram = program;
+    });
+  }
+
+  void _closeProgramActionSheet() {
+    if (_actionSheetChannel == null && _actionSheetProgram == null) return;
+    setState(() {
+      _actionSheetChannel = null;
+      _actionSheetProgram = null;
+    });
+  }
+
+  MediaServerClient? _clientForChannel(LiveTvChannel channel, MultiServerProvider? multiServer) {
+    final serverId = channel.serverId;
+    if (serverId == null || multiServer == null) return null;
+    return multiServer.getClientForServer(ServerId(serverId));
+  }
+
+  bool _canRecordChannel(LiveTvChannel channel, MultiServerProvider? multiServer) {
+    final serverId = channel.serverId;
+    if (serverId == null || _dvrForbiddenServerIds.contains(serverId)) return false;
+    final client = _clientForChannel(channel, multiServer);
+    return client?.liveTvDvr != null;
+  }
+
+  bool _hasAnyDvrServer(MultiServerProvider? multiServer) {
+    if (multiServer == null) return false;
+    for (final ch in _guide.allChannels) {
+      if (_canRecordChannel(ch, multiServer)) return true;
+    }
+    return false;
+  }
+
+  Future<void> _recordProgramFromSheet(LiveTvChannel channel, LiveTvProgram program) async {
+    final multiServer = context.read<MultiServerProvider?>();
+    final client = _clientForChannel(channel, multiServer);
+    if (client == null) return;
+    _closeProgramActionSheet();
+    final outcome = await recordProgram(context, client, program);
+    if (!mounted) return;
+    if (outcome == RecordOutcome.adminRequired && channel.serverId != null) {
+      setState(() => _dvrForbiddenServerIds.add(channel.serverId!));
+      return;
+    }
+    if ((outcome == RecordOutcome.scheduled || outcome == RecordOutcome.updated) && multiServer != null) {
+      unawaited(_guide.loadPrograms(multiServer));
+    }
+  }
+
+  Future<void> _manageRecordingFromSheet(LiveTvChannel channel, LiveTvProgram program) async {
+    final multiServer = context.read<MultiServerProvider?>();
+    final client = _clientForChannel(channel, multiServer);
+    final dvr = client?.liveTvDvr;
+    final ruleKey = program.recordingRuleKey;
+    _closeProgramActionSheet();
+    if (client == null || dvr == null || ruleKey == null) {
+      _guide.openRecordings();
+      return;
+    }
+    try {
+      final rules = await dvr.fetchRecordingRules();
+      if (!mounted) return;
+      final match = rules.where((r) => r.key == ruleKey).firstOrNull;
+      if (match != null) {
+        final outcome = await editRecordingRule(context, client, match);
+        if (!mounted) return;
+        if (outcome == RecordOutcome.adminRequired && channel.serverId != null) {
+          setState(() => _dvrForbiddenServerIds.add(channel.serverId!));
+          return;
+        }
+        if (outcome == RecordOutcome.updated && multiServer != null) {
+          unawaited(_guide.loadPrograms(multiServer));
+        }
+        return;
+      }
+    } catch (_) {
+      // Fall back to the full Recordings overlay if rule lookup fails.
+    }
+    if (mounted) _guide.openRecordings();
   }
 
   void _handlePreviewSelectChannel(LiveTvChannel channel) {
@@ -322,12 +460,16 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
       _handleTuneAndFullscreen(hit.channel);
       return;
     }
-    final start = hit.program?.startTime;
+    final program = hit.program;
+    final start = program?.startTime;
     final multiServer = context.read<MultiServerProvider?>();
     if (start != null && multiServer != null) {
       unawaited(_guide.jumpToProgramTime(start, multiServer));
     } else {
       _guide.enterPreviewGuide();
+    }
+    if (program != null) {
+      _openProgramActionSheet(hit.channel, program);
     }
   }
 
@@ -608,7 +750,10 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                       onExpandPreviewToFullScreen: _guide.enterFullscreen,
                       onOpenSearch: _guide.openSearch,
                       onOpenQuickSettings: _guide.openQuickSettings,
+                      onOpenRecordings: _hasAnyDvrServer(multiServer) ? _guide.openRecordings : null,
                       onEnterPip: activePlayer == null ? null : _enterPip,
+                      hasReminder: _reminders.hasReminder,
+                      onProgramOptions: _openProgramActionSheet,
                       onShiftTimeHours: (hours) {
                         if (multiServer != null) unawaited(_guide.shiftTimeWindow(hours, multiServer));
                       },
@@ -648,6 +793,8 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                       onOpenQuickSettings: _guide.openQuickSettings,
                       onOpenSearch: _guide.openSearch,
                       onEnterPip: activePlayer == null ? null : _enterPip,
+                      hasReminder: _reminders.hasReminder,
+                      onProgramOptions: _openProgramActionSheet,
                       onExitLiveTv: () => unawaited(_exitLiveTv()),
                       onShiftTimeHours: (hours) {
                         if (multiServer != null) unawaited(_guide.shiftTimeWindow(hours, multiServer));
@@ -696,6 +843,20 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                       enableBlur: _guide.enableFrostedBlur,
                       accentColor: _guide.accentColor,
                       volumeController: _player.volumeController,
+                      player: activePlayer,
+                      captureBuffer: _player.captureBuffer,
+                      epochForPosition: _player.epochForPosition,
+                      isPaused: _player.isPaused,
+                      isAtLiveEdge: _player.isAtLiveEdge,
+                      behindLiveSeconds: _player.behindLiveSeconds,
+                      onTogglePlayPause: activePlayer == null ? null : () => unawaited(_player.togglePlayPause()),
+                      onSeekRelativeSeconds: activePlayer == null
+                          ? null
+                          : (delta) => unawaited(_player.seekRelative(delta)),
+                      onSeekToEpoch: _player.hasServerCaptureBuffer
+                          ? (epoch) => unawaited(_player.seekToEpoch(epoch))
+                          : null,
+                      onJumpToLive: activePlayer == null ? null : () => unawaited(_player.jumpToLive()),
                       onSelectRecent: _handleTuneAndFullscreen,
                       onPreviousChannel: () {
                         unawaited(_player.switchToPreviousChannel(multiServer: multiServer));
@@ -736,6 +897,8 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                       showClockOverlay: _guide.showClockOverlay,
                       showStatsOverlay: _guide.showStatsOverlay,
                       isSleepTimerActive: _sleepTimer.isActive,
+                      timeshiftCacheMb: _player.timeshiftCacheMb,
+                      maxTimeshiftCacheMb: _player.maxAllowedTimeshiftCacheMb,
                       tracks: _player.tracks,
                       trackSelection: _player.trackSelection,
                       onOpacityChanged: (v) => unawaited(_guide.setOverlayOpacity(v)),
@@ -750,6 +913,7 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                       onUse24HourClockChanged: (v) => unawaited(_guide.setUse24HourClock(v)),
                       onShowClockOverlayChanged: (v) => unawaited(_guide.setShowClockOverlay(v)),
                       onShowStatsOverlayChanged: (v) => unawaited(_guide.setShowStatsOverlay(v)),
+                      onTimeshiftCacheMbChanged: (mb) => unawaited(_player.setTimeshiftCacheMb(mb)),
                       onSelectAudioTrack: (track) => unawaited(_player.selectAudioTrack(track)),
                       onSelectSubtitleTrack: (track) => unawaited(_player.selectSubtitleTrack(track)),
                       onEnterPip: _enterPip,
@@ -757,6 +921,7 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                       onOpenSearch: _guide.openSearch,
                       onOpenGroupManager: _guide.openGroupManager,
                       onOpenRemoteSettings: _guide.openRemoteSettings,
+                      onOpenRecordings: _hasAnyDvrServer(multiServer) ? _guide.openRecordings : null,
                       onOpenPreviewGuide: _guide.enterPreviewGuide,
                       onReloadGuide: () {
                         if (multiServer != null) unawaited(_guide.loadAll(multiServer));
@@ -802,6 +967,76 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                     ),
                   ),
 
+                if (mode == LiveTvOverlayMode.recordings)
+                  Positioned.fill(
+                    child: RecordingsOverlay(
+                      opacity: _guide.overlayOpacity,
+                      enableBlur: _guide.enableFrostedBlur,
+                      accentColor: _guide.accentColor,
+                      onClose: _handleBack,
+                    ),
+                  ),
+
+                if (_actionSheetChannel != null && _actionSheetProgram != null)
+                  Positioned.fill(
+                    child: ProgramActionSheet(
+                      channel: _actionSheetChannel!,
+                      program: _actionSheetProgram!,
+                      existingReminder: _reminders.reminderFor(_actionSheetChannel!, _actionSheetProgram!),
+                      canRecord: _canRecordChannel(_actionSheetChannel!, multiServer),
+                      isRecordingScheduled: _actionSheetProgram!.recordingRuleKey != null,
+                      opacity: _guide.overlayOpacity,
+                      enableBlur: _guide.enableFrostedBlur,
+                      accentColor: _guide.accentColor,
+                      onWatchChannel: () {
+                        final ch = _actionSheetChannel!;
+                        _closeProgramActionSheet();
+                        _handleTuneAndFullscreen(ch);
+                      },
+                      onSetReminder: () {
+                        final ch = _actionSheetChannel!;
+                        final prog = _actionSheetProgram!;
+                        _closeProgramActionSheet();
+                        unawaited(_reminders.scheduleReminder(channel: ch, program: prog, autoSwitch: false));
+                        showSnackBar(
+                          context,
+                          t.liveTvGuide.reminderSet(title: prog.displayTitle),
+                          type: SnackBarType.success,
+                        );
+                      },
+                      onSetAutoSwitch: () {
+                        final ch = _actionSheetChannel!;
+                        final prog = _actionSheetProgram!;
+                        _closeProgramActionSheet();
+                        unawaited(_reminders.scheduleReminder(channel: ch, program: prog, autoSwitch: true));
+                        showSnackBar(
+                          context,
+                          t.liveTvGuide.autoSwitchSet(title: prog.displayTitle),
+                          type: SnackBarType.success,
+                        );
+                      },
+                      onCancelReminder: () {
+                        final existing = _reminders.reminderFor(_actionSheetChannel!, _actionSheetProgram!);
+                        _closeProgramActionSheet();
+                        if (existing != null) {
+                          unawaited(_reminders.cancelReminder(existing.id));
+                          showSnackBar(context, t.liveTvGuide.reminderCancelled);
+                        }
+                      },
+                      onRecord: () {
+                        final ch = _actionSheetChannel!;
+                        final prog = _actionSheetProgram!;
+                        unawaited(_recordProgramFromSheet(ch, prog));
+                      },
+                      onManageRecording: () {
+                        final ch = _actionSheetChannel!;
+                        final prog = _actionSheetProgram!;
+                        unawaited(_manageRecordingFromSheet(ch, prog));
+                      },
+                      onClose: _closeProgramActionSheet,
+                    ),
+                  ),
+
                 // Layer 4: Persistent Full-Screen Corner Clock & Stream Stats HUDs
                 if (mode == LiveTvOverlayMode.fullscreen && _guide.showStatsOverlay && activePlayer != null)
                   Positioned(
@@ -842,6 +1077,17 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                       channel: displayChannel,
                       currentProgram: _guide.currentProgramFor(displayChannel),
                       isTuning: _player.isTuning || _player.pendingZapChannel != null,
+                    ),
+                  ),
+
+                // Layer 6: Floating Program Reminder / Auto-Switch Countdown Banner
+                if (_reminders.activeAlert != null)
+                  Positioned.fill(
+                    child: ReminderBannerOverlay(
+                      alert: _reminders.activeAlert!,
+                      accentColor: _guide.accentColor,
+                      onSwitchNow: () => _switchToReminder(_reminders.activeAlert!.reminder),
+                      onDismiss: () => unawaited(_reminders.dismissActiveAlert()),
                     ),
                   ),
               ],

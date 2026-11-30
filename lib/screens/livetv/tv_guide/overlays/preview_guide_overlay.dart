@@ -89,7 +89,10 @@ class PreviewGuideOverlay extends StatefulWidget {
   final VoidCallback onExpandPreviewToFullScreen;
   final VoidCallback? onOpenSearch;
   final VoidCallback? onOpenQuickSettings;
+  final VoidCallback? onOpenRecordings;
   final VoidCallback? onEnterPip;
+  final bool Function(LiveTvChannel channel, LiveTvProgram program)? hasReminder;
+  final void Function(LiveTvChannel channel, LiveTvProgram program)? onProgramOptions;
   final ValueChanged<int> onShiftTimeHours;
   final VoidCallback onJumpToNow;
   final VoidCallback onReloadGuide;
@@ -124,7 +127,10 @@ class PreviewGuideOverlay extends StatefulWidget {
     required this.onExpandPreviewToFullScreen,
     this.onOpenSearch,
     this.onOpenQuickSettings,
+    this.onOpenRecordings,
     this.onEnterPip,
+    this.hasReminder,
+    this.onProgramOptions,
     required this.onShiftTimeHours,
     required this.onJumpToNow,
     required this.onReloadGuide,
@@ -379,6 +385,12 @@ class _PreviewGuideOverlayState extends State<PreviewGuideOverlay> {
               ),
             ),
             const Divider(height: 1, color: LiveTvGuidePalette.borderSubtle),
+            if (widget.onOpenRecordings != null)
+              _SidebarFooterAction(
+                icon: Symbols.fiber_manual_record_rounded,
+                label: t.liveTv.recordings,
+                onTap: widget.onOpenRecordings!,
+              ),
             _SidebarFooterAction(
               icon: Symbols.refresh_rounded,
               label: t.liveTv.reloadGuide,
@@ -427,6 +439,8 @@ class _PreviewGuideOverlayState extends State<PreviewGuideOverlay> {
                 use24HourClock: widget.use24HourClock,
                 onSelectChannel: widget.onSelectChannel,
                 onLongPressChannel: widget.onToggleFavorite,
+                hasReminder: widget.hasReminder,
+                onProgramOptions: widget.onProgramOptions,
                 onFocusChanged: (ch, prog) {
                   setState(() {
                     _focusedChannel = ch;

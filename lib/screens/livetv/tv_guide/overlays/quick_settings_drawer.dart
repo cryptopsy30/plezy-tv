@@ -27,6 +27,8 @@ class QuickSettingsDrawer extends StatefulWidget {
   final bool showClockOverlay;
   final bool showStatsOverlay;
   final bool isSleepTimerActive;
+  final int timeshiftCacheMb;
+  final int maxTimeshiftCacheMb;
   final Tracks tracks;
   final TrackSelection trackSelection;
   final ValueChanged<double> onOpacityChanged;
@@ -41,6 +43,7 @@ class QuickSettingsDrawer extends StatefulWidget {
   final ValueChanged<bool?> onUse24HourClockChanged;
   final ValueChanged<bool> onShowClockOverlayChanged;
   final ValueChanged<bool> onShowStatsOverlayChanged;
+  final ValueChanged<int>? onTimeshiftCacheMbChanged;
   final ValueChanged<AudioTrack> onSelectAudioTrack;
   final ValueChanged<SubtitleTrack> onSelectSubtitleTrack;
   final VoidCallback onEnterPip;
@@ -48,6 +51,7 @@ class QuickSettingsDrawer extends StatefulWidget {
   final VoidCallback onOpenSearch;
   final VoidCallback onOpenGroupManager;
   final VoidCallback onOpenRemoteSettings;
+  final VoidCallback? onOpenRecordings;
   final VoidCallback onOpenPreviewGuide;
   final VoidCallback onReloadGuide;
   final VoidCallback onExitLiveTv;
@@ -68,6 +72,8 @@ class QuickSettingsDrawer extends StatefulWidget {
     required this.showClockOverlay,
     required this.showStatsOverlay,
     required this.isSleepTimerActive,
+    this.timeshiftCacheMb = 64,
+    this.maxTimeshiftCacheMb = 96,
     required this.tracks,
     required this.trackSelection,
     required this.onOpacityChanged,
@@ -82,6 +88,7 @@ class QuickSettingsDrawer extends StatefulWidget {
     required this.onUse24HourClockChanged,
     required this.onShowClockOverlayChanged,
     required this.onShowStatsOverlayChanged,
+    this.onTimeshiftCacheMbChanged,
     required this.onSelectAudioTrack,
     required this.onSelectSubtitleTrack,
     required this.onEnterPip,
@@ -89,6 +96,7 @@ class QuickSettingsDrawer extends StatefulWidget {
     required this.onOpenSearch,
     required this.onOpenGroupManager,
     required this.onOpenRemoteSettings,
+    this.onOpenRecordings,
     required this.onOpenPreviewGuide,
     required this.onReloadGuide,
     required this.onExitLiveTv,
@@ -177,6 +185,16 @@ class _QuickSettingsDrawerState extends State<QuickSettingsDrawer> {
       true => null,
     };
     widget.onUse24HourClockChanged(next);
+  }
+
+  void _cycleTimeshiftCache(int delta) {
+    final onChanged = widget.onTimeshiftCacheMbChanged;
+    if (onChanged == null) return;
+    final options = widget.maxTimeshiftCacheMb <= 96 ? const [32, 64, 96] : const [128, 256, 384, 512];
+    final currentIdx = options.indexWhere((mb) => mb >= widget.timeshiftCacheMb);
+    final baseIdx = currentIdx < 0 ? options.length - 1 : currentIdx;
+    final next = options[(baseIdx + delta) % options.length];
+    onChanged(next);
   }
 
   List<_SettingsEntry> _buildEntries() {
@@ -305,6 +323,20 @@ class _QuickSettingsDrawerState extends State<QuickSettingsDrawer> {
         toggleValue: widget.enableBlur,
         onActivate: () => widget.onBlurChanged(!widget.enableBlur),
       ),
+      if (widget.onTimeshiftCacheMbChanged != null)
+        _SettingsEntry(
+          icon: Symbols.history_toggle_off_rounded,
+          title: t.liveTvGuide.timeshiftBuffer,
+          trailingText: t.liveTvGuide.timeshiftBufferValue(mb: widget.timeshiftCacheMb),
+          onActivate: () => _cycleTimeshiftCache(1),
+          onStep: _cycleTimeshiftCache,
+        ),
+      if (widget.onOpenRecordings != null)
+        _SettingsEntry(
+          icon: Symbols.fiber_manual_record_rounded,
+          title: t.liveTv.recordings,
+          onActivate: widget.onOpenRecordings!,
+        ),
       _SettingsEntry(icon: Symbols.search_rounded, title: t.liveTvGuide.searchGuide, onActivate: widget.onOpenSearch),
       _SettingsEntry(
         icon: Symbols.folder_managed_rounded,

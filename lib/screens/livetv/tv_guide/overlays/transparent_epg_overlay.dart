@@ -39,6 +39,8 @@ class TransparentEpgOverlay extends StatefulWidget {
   final VoidCallback onOpenQuickSettings;
   final VoidCallback? onOpenSearch;
   final VoidCallback? onEnterPip;
+  final bool Function(LiveTvChannel channel, LiveTvProgram program)? hasReminder;
+  final void Function(LiveTvChannel channel, LiveTvProgram program)? onProgramOptions;
   final VoidCallback onExitLiveTv;
   final ValueChanged<int> onShiftTimeHours;
   final VoidCallback onJumpToNow;
@@ -66,6 +68,8 @@ class TransparentEpgOverlay extends StatefulWidget {
     required this.onOpenQuickSettings,
     this.onOpenSearch,
     this.onEnterPip,
+    this.hasReminder,
+    this.onProgramOptions,
     required this.onExitLiveTv,
     required this.onShiftTimeHours,
     required this.onJumpToNow,
@@ -252,6 +256,8 @@ class _TransparentEpgOverlayState extends State<TransparentEpgOverlay> {
                 use24HourClock: widget.use24HourClock,
                 onSelectChannel: widget.onSelectChannel,
                 onLongPressChannel: widget.onToggleFavorite,
+                hasReminder: widget.hasReminder,
+                onProgramOptions: widget.onProgramOptions,
                 onFocusChanged: (ch, prog) {
                   setState(() {
                     _focusedChannel = ch;

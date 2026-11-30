@@ -24,6 +24,8 @@ class LiveTvHistoryStore {
   static const _hiddenChannelsKey = 'live_tv_guide_hidden_channels';
   static const _channelOrderKey = 'live_tv_guide_channel_order';
   static const _remoteBindingsKey = 'live_tv_guide_remote_bindings';
+  static const _remindersKey = 'live_tv_guide_reminders';
+  static const _timeshiftCacheMbKey = 'live_tv_guide_timeshift_cache_mb';
   static const int maxRecentChannels = 15;
 
   final SharedPreferences _prefs;
@@ -95,6 +97,26 @@ class LiveTvHistoryStore {
     }
   }
 
+  List<LiveTvProgramReminder> get reminders {
+    final raw = _prefs.getString(_remindersKey);
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      return decoded.map(LiveTvProgramReminder.fromJson).whereType<LiveTvProgramReminder>().toList(growable: false);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// User-configured local timeshift cache cap in MiB, or null to use the
+  /// platform-safe default (conservative on Android TV / Firestick, generous on desktop).
+  int? get timeshiftCacheMb {
+    final value = _prefs.getInt(_timeshiftCacheMbKey);
+    if (value == null || value <= 0) return null;
+    return value.clamp(32, 512);
+  }
+
   Future<void> recordChannelWatched(String channelScopeKey) async {
     if (channelScopeKey.isEmpty) return;
     await _prefs.setString(_lastChannelKey, channelScopeKey);
@@ -149,6 +171,17 @@ class LiveTvHistoryStore {
       await _prefs.remove(_remoteBindingsKey);
     } else {
       await _prefs.setString(_remoteBindingsKey, jsonEncode(bindings));
+    }
+  }
+
+  Future<void> setReminders(List<LiveTvProgramReminder> items) =>
+      _prefs.setString(_remindersKey, jsonEncode(items.map((r) => r.toJson()).toList(growable: false)));
+
+  Future<void> setTimeshiftCacheMb(int? mb) async {
+    if (mb == null) {
+      await _prefs.remove(_timeshiftCacheMbKey);
+    } else {
+      await _prefs.setInt(_timeshiftCacheMbKey, mb.clamp(32, 512));
     }
   }
 }

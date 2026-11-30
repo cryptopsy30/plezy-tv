@@ -35,6 +35,8 @@ class EpgGridView extends StatefulWidget {
   final FocusNode? focusNode;
   final ValueChanged<LiveTvChannel> onSelectChannel;
   final ValueChanged<LiveTvChannel>? onLongPressChannel;
+  final bool Function(LiveTvChannel channel, LiveTvProgram program)? hasReminder;
+  final void Function(LiveTvChannel channel, LiveTvProgram program)? onProgramOptions;
   final void Function(LiveTvChannel channel, LiveTvProgram? program)? onFocusChanged;
   final VoidCallback? onNavigateLeftEdge;
   final ValueChanged<int>? onShiftTimeHours;
@@ -51,6 +53,8 @@ class EpgGridView extends StatefulWidget {
     required this.isLoadingPrograms,
     required this.onSelectChannel,
     this.onLongPressChannel,
+    this.hasReminder,
+    this.onProgramOptions,
     this.onFocusChanged,
     this.onNavigateLeftEdge,
     this.onShiftTimeHours,
@@ -288,8 +292,28 @@ class _EpgGridViewState extends State<EpgGridView> {
       return KeyEventResult.ignored;
     }
     if (key.isSelectKey && event is KeyDownEvent) {
-      widget.onSelectChannel(widget.channels[_focusedRow]);
+      final channel = widget.channels[_focusedRow];
+      final programs = _visibleProgramsFor(channel);
+      final program = programs.isEmpty ? null : programs[_focusedProgramIndex.clamp(0, programs.length - 1)];
+      final isFuture =
+          program != null &&
+          program.beginsAt != null &&
+          program.beginsAt! * 1000 > DateTime.now().millisecondsSinceEpoch;
+      if (isFuture && widget.onProgramOptions != null) {
+        widget.onProgramOptions!(channel, program);
+      } else {
+        widget.onSelectChannel(channel);
+      }
       return KeyEventResult.handled;
+    }
+    if ((key == LogicalKeyboardKey.contextMenu || key == LogicalKeyboardKey.keyI) && event is KeyDownEvent) {
+      final channel = widget.channels[_focusedRow];
+      final programs = _visibleProgramsFor(channel);
+      final program = programs.isEmpty ? null : programs[_focusedProgramIndex.clamp(0, programs.length - 1)];
+      if (program != null && widget.onProgramOptions != null) {
+        widget.onProgramOptions!(channel, program);
+        return KeyEventResult.handled;
+      }
     }
     return KeyEventResult.ignored;
   }
@@ -625,6 +649,11 @@ class _EpgGridViewState extends State<EpgGridView> {
         ? LiveTvGuidePalette.cellCurrent.withValues(alpha: widget.transparentCells ? 0.58 : 0.94)
         : LiveTvGuidePalette.cellDefault.withValues(alpha: widget.transparentCells ? 0.42 : 0.86);
 
+    final isRecording = program.recordingRuleKey != null;
+    final isSeriesRule = (program.grandparentSubscriptionId?.trim().isNotEmpty ?? false);
+    final isReminded = widget.hasReminder?.call(channel, program) ?? false;
+    final isFuture = program.beginsAt != null && program.beginsAt! * 1000 > now.millisecondsSinceEpoch;
+
     return Positioned(
       left: left,
       top: 0,
@@ -637,8 +666,32 @@ class _EpgGridViewState extends State<EpgGridView> {
             _focusedProgramIndex = programIndex;
           });
           _notifyFocus();
-          widget.onSelectChannel(channel);
+          if (isFuture && widget.onProgramOptions != null) {
+            widget.onProgramOptions!(channel, program);
+          } else {
+            widget.onSelectChannel(channel);
+          }
         },
+        onLongPress: widget.onProgramOptions == null
+            ? null
+            : () {
+                setState(() {
+                  _focusedRow = rowIndex;
+                  _focusedProgramIndex = programIndex;
+                });
+                _notifyFocus();
+                widget.onProgramOptions!(channel, program);
+              },
+        onSecondaryTap: widget.onProgramOptions == null
+            ? null
+            : () {
+                setState(() {
+                  _focusedRow = rowIndex;
+                  _focusedProgramIndex = programIndex;
+                });
+                _notifyFocus();
+                widget.onProgramOptions!(channel, program);
+              },
         child: Container(
           margin: const EdgeInsets.only(right: 1, bottom: 1),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -655,15 +708,37 @@ class _EpgGridViewState extends State<EpgGridView> {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Text(
-                program.displayTitle,
-                style: TextStyle(
-                  color: LiveTvGuidePalette.textPrimary,
-                  fontSize: widget.rowDensity.titleFontSize,
-                  fontWeight: isFocusedCell || progress != null ? FontWeight.w700 : FontWeight.w500,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      program.displayTitle,
+                      style: TextStyle(
+                        color: LiveTvGuidePalette.textPrimary,
+                        fontSize: widget.rowDensity.titleFontSize,
+                        fontWeight: isFocusedCell || progress != null ? FontWeight.w700 : FontWeight.w500,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  if (isRecording) ...[
+                    const SizedBox(width: 4),
+                    _ProgramCellBadge(
+                      icon: isSeriesRule ? Symbols.video_library_rounded : Symbols.fiber_manual_record_rounded,
+                      label: width >= 140 ? t.liveTvGuide.recordingScheduledBadge : null,
+                      color: LiveTvGuidePalette.liveRed,
+                    ),
+                  ],
+                  if (isReminded) ...[
+                    const SizedBox(width: 4),
+                    _ProgramCellBadge(
+                      icon: Symbols.notifications_active_rounded,
+                      label: width >= 140 ? t.liveTvGuide.reminderBadge : null,
+                      color: const Color(0xFFF59E0B),
+                    ),
+                  ],
+                ],
               ),
               const SizedBox(height: 4),
               if (progress != null)
@@ -686,6 +761,39 @@ class _EpgGridViewState extends State<EpgGridView> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _ProgramCellBadge extends StatelessWidget {
+  final IconData icon;
+  final String? label;
+  final Color color;
+
+  const _ProgramCellBadge({required this.icon, this.label, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: label != null ? 4 : 2, vertical: 1),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.2),
+        borderRadius: const BorderRadius.all(Radius.circular(4)),
+        border: Border.fromBorderSide(BorderSide(color: color.withValues(alpha: 0.65))),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AppIcon(icon, size: 10, color: color),
+          if (label != null) ...[
+            const SizedBox(width: 2),
+            Text(
+              label!,
+              style: TextStyle(color: color, fontSize: 9, fontWeight: FontWeight.w800),
+            ),
+          ],
+        ],
       ),
     );
   }

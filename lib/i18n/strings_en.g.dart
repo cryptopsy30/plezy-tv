@@ -4416,6 +4416,63 @@ class Translations$liveTvGuide$en {
 
 	/// en: 'HD'
 	String get hdBadge => 'HD';
+
+	/// en: 'Set Reminder'
+	String get setReminder => 'Set Reminder';
+
+	/// en: 'Auto-Switch'
+	String get autoSwitch => 'Auto-Switch';
+
+	/// en: 'Cancel Reminder'
+	String get cancelReminder => 'Cancel Reminder';
+
+	/// en: 'Reminder set for ${title}'
+	String reminderSet({required Object title}) => 'Reminder set for ${title}';
+
+	/// en: 'Auto-switch armed for ${title}'
+	String autoSwitchSet({required Object title}) => 'Auto-switch armed for ${title}';
+
+	/// en: 'Reminder canceled'
+	String get reminderCancelled => 'Reminder canceled';
+
+	/// en: 'Starting soon on ${channel}'
+	String reminderStartingSoon({required Object channel}) => 'Starting soon on ${channel}';
+
+	/// en: 'Switching to ${channel} in ${seconds}s'
+	String autoSwitchingIn({required Object channel, required Object seconds}) => 'Switching to ${channel} in ${seconds}s';
+
+	/// en: 'Switch Now'
+	String get switchNow => 'Switch Now';
+
+	/// en: 'Dismiss'
+	String get dismiss => 'Dismiss';
+
+	/// en: 'Program Options'
+	String get programOptions => 'Program Options';
+
+	/// en: '-10s'
+	String get rewind10s => '-10s';
+
+	/// en: '+10s'
+	String get forward10s => '+10s';
+
+	/// en: 'Local Timeshift Cache'
+	String get timeshiftBuffer => 'Local Timeshift Cache';
+
+	/// en: '${mb} MB'
+	String timeshiftBufferValue({required Object mb}) => '${mb} MB';
+
+	/// en: '-${offset}'
+	String behindLive({required Object offset}) => '-${offset}';
+
+	/// en: 'Paused'
+	String get timeshiftPaused => 'Paused';
+
+	/// en: 'REC'
+	String get recordingScheduledBadge => 'REC';
+
+	/// en: 'REM'
+	String get reminderBadge => 'REM';
 }
 
 // Path: collections
@@ -10027,6 +10084,25 @@ extension on Translations {
 			'liveTvGuide.exitLiveTv' => 'Exit Live TV',
 			'liveTvGuide.enterLiveTv' => 'Open Live TV Guide',
 			'liveTvGuide.hdBadge' => 'HD',
+			'liveTvGuide.setReminder' => 'Set Reminder',
+			'liveTvGuide.autoSwitch' => 'Auto-Switch',
+			'liveTvGuide.cancelReminder' => 'Cancel Reminder',
+			'liveTvGuide.reminderSet' => ({required Object title}) => 'Reminder set for ${title}',
+			'liveTvGuide.autoSwitchSet' => ({required Object title}) => 'Auto-switch armed for ${title}',
+			'liveTvGuide.reminderCancelled' => 'Reminder canceled',
+			'liveTvGuide.reminderStartingSoon' => ({required Object channel}) => 'Starting soon on ${channel}',
+			'liveTvGuide.autoSwitchingIn' => ({required Object channel, required Object seconds}) => 'Switching to ${channel} in ${seconds}s',
+			'liveTvGuide.switchNow' => 'Switch Now',
+			'liveTvGuide.dismiss' => 'Dismiss',
+			'liveTvGuide.programOptions' => 'Program Options',
+			'liveTvGuide.rewind10s' => '-10s',
+			'liveTvGuide.forward10s' => '+10s',
+			'liveTvGuide.timeshiftBuffer' => 'Local Timeshift Cache',
+			'liveTvGuide.timeshiftBufferValue' => ({required Object mb}) => '${mb} MB',
+			'liveTvGuide.behindLive' => ({required Object offset}) => '-${offset}',
+			'liveTvGuide.timeshiftPaused' => 'Paused',
+			'liveTvGuide.recordingScheduledBadge' => 'REC',
+			'liveTvGuide.reminderBadge' => 'REM',
 			'collections.title' => 'Collections',
 			'collections.collection' => 'Collection',
 			'collections.empty' => 'Collection is empty',
@@ -10419,6 +10495,8 @@ extension on Translations {
 			'companionRemote.pairing.validationHostFormat' => 'Format must be IP:port (e.g., 192.168.1.100:48632)',
 			'companionRemote.pairing.connectionTimedOut' => 'Connection timed out. Use the same network on both devices.',
 			'companionRemote.pairing.sessionNotFound' => 'Device not found. Make sure Plezy is running on the host.',
+			_ => null,
+		} ?? switch (path) {
 			'companionRemote.pairing.authFailed' => 'Authentication failed. Both devices need the same Plex account.',
 			'companionRemote.pairing.failedToConnect' => ({required Object error}) => 'Failed to connect: ${error}',
 			'companionRemote.remote.disconnectConfirm' => 'Do you want to disconnect from the remote session?',
@@ -10438,8 +10516,6 @@ extension on Translations {
 			'companionRemote.remote.previous' => 'Previous',
 			'companionRemote.remote.playPause' => 'Play/Pause',
 			'companionRemote.remote.next' => 'Next',
-			_ => null,
-		} ?? switch (path) {
 			'companionRemote.remote.seekBack' => 'Seek Back',
 			'companionRemote.remote.stop' => 'Stop',
 			'companionRemote.remote.seekForward' => 'Seek Fwd',
