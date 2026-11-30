@@ -157,3 +157,66 @@ jobs:
             build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
             build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
           retention-days: 14
+
+  publish-dev-release:
+    name: Publish Rolling dev-latest Pre-Release
+    needs: [build-windows, build-android]
+    if: ${{ always() && (needs.build-windows.result == 'success' || needs.build-android.result == 'success') && needs.build-windows.result != 'failure' && needs.build-android.result != 'failure' && needs.build-windows.result != 'cancelled' && needs.build-android.result != 'cancelled' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download built artifacts
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          path: dist
+
+      - name: Prepare release assets
+        run: |
+          mkdir -p release-assets
+          if [[ -f dist/PlezyTV-Windows-x64/PlezyTV-Windows-x64.zip ]]; then
+            cp dist/PlezyTV-Windows-x64/PlezyTV-Windows-x64.zip release-assets/PlezyTV-Windows-x64.zip
+          fi
+          if [[ -f dist/PlezyTV-Firestick-Android-APKs/app-arm64-v8a-release.apk ]]; then
+            cp dist/PlezyTV-Firestick-Android-APKs/app-arm64-v8a-release.apk release-assets/PlezyTV-arm64-v8a.apk
+          fi
+          if [[ -f dist/PlezyTV-Firestick-Android-APKs/app-armeabi-v7a-release.apk ]]; then
+            cp dist/PlezyTV-Firestick-Android-APKs/app-armeabi-v7a-release.apk release-assets/PlezyTV-armeabi-v7a.apk
+          fi
+          ls -lh release-assets
+
+      - name: Update dev-latest pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_SHA: ${{ github.sha }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          SHORT_SHA="${GITHUB_SHA:0:9}"
+          NOTES=$(cat <<EOF
+          Rolling development build from branch \`${GITHUB_REF_NAME}\` at commit \`${SHORT_SHA}\`.
+
+          - **Windows x64**: \`PlezyTV-Windows-x64.zip\` (extract and run \`plezy.exe\`)
+          - **Firestick 4K Max / Cube (64-bit)**: \`PlezyTV-arm64-v8a.apk\`
+          - **Firestick (32-bit)**: \`PlezyTV-armeabi-v7a.apk\`
+
+          Workflow run: https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
+          EOF
+          )
+          if gh release view dev-latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit dev-latest \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Plezy TV Dev Latest ($SHORT_SHA)" \
+              --notes "$NOTES" \
+              --prerelease \
+              --target "$GITHUB_SHA"
+            gh release upload dev-latest release-assets/* --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create dev-latest release-assets/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Plezy TV Dev Latest ($SHORT_SHA)" \
+              --notes "$NOTES" \
+              --prerelease \
+              --target "$GITHUB_SHA"
+          fi
