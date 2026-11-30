@@ -14,11 +14,13 @@ import '../../../models/livetv_channel.dart';
 import '../../../models/livetv_guide/live_tv_guide_models.dart';
 import '../../../models/livetv_program.dart';
 import '../../../mpv/mpv.dart';
+import '../../../navigation/navigation_tabs.dart';
 import '../../../providers/multi_server_provider.dart';
 import '../../../services/livetv/live_tv_history_store.dart';
 import '../../../services/livetv/live_tv_pip_controller.dart';
 import '../../../services/livetv/live_tv_reminder_service.dart';
 import '../../../services/livetv/live_tv_remote_mapper.dart';
+import '../../../services/settings_service.dart';
 import '../../../services/sleep_timer_service.dart';
 import '../../../utils/platform_detector.dart';
 import '../../../utils/snackbar_helper.dart';
@@ -27,10 +29,12 @@ import '../../../widgets/video_controls/widgets/performance_overlay/performance_
 import '../../../widgets/video_controls/widgets/sleep_timer_content.dart';
 import '../livetv_recording_actions.dart';
 import 'controllers/live_tv_guide_controller.dart';
+import 'controllers/live_tv_multiview_controller.dart';
 import 'controllers/live_tv_player_controller.dart';
 import 'overlays/bottom_info_bar.dart';
 import 'overlays/group_manager_overlay.dart';
 import 'overlays/live_tv_search_overlay.dart';
+import 'overlays/multiview_overlay.dart';
 import 'overlays/preview_guide_overlay.dart';
 import 'overlays/program_action_sheet.dart';
 import 'overlays/quick_settings_drawer.dart';
@@ -77,6 +81,7 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
   final FocusNode _fullscreenFocusNode = FocusNode(debugLabel: 'live_tv_fullscreen');
   final DpadSelectLongPressController _selectLongPress = DpadSelectLongPressController();
   final SleepTimerService _sleepTimer = SleepTimerService();
+  final LiveTvMultiviewController _multiview = LiveTvMultiviewController();
 
   late LiveTvGuideController _guide;
   late LiveTvPlayerController _player;
@@ -224,6 +229,7 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
     _epgRefreshTimer?.cancel();
     _selectLongPress.dispose();
     _fullscreenFocusNode.dispose();
+    _multiview.dispose();
     if (_initialized) {
       _guide.removeListener(_onStateChanged);
       _player.removeListener(_onStateChanged);
@@ -242,12 +248,61 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
   Future<void> _exitLiveTv() async {
     if (_exiting) return;
     _exiting = true;
+    if (_multiview.isActive) {
+      await _multiview.stopAll();
+    }
     if (_initialized && _ownsPlayer && !_handedOffToPip) {
       await _player.shutdown();
     }
     if (mounted) {
       Navigator.of(context).pop(true);
     }
+  }
+
+  Future<void> _enterMultiview() async {
+    if (!_initialized || _exiting || !_multiview.isSupported) return;
+    final multiServer = context.read<MultiServerProvider?>();
+    final pool = _activeChannels.isNotEmpty ? _activeChannels : _guide.allChannels;
+    final current = _player.currentChannel ?? pool.firstOrNull;
+    final initial = <LiveTvChannel>[];
+    if (current != null) initial.add(current);
+    for (final ch in pool) {
+      if (initial.length >= 2) break;
+      if (current == null || liveTvChannelScopeKey(ch) != liveTvChannelScopeKey(current)) {
+        initial.add(ch);
+      }
+    }
+
+    // Release the single-player native surface and Plex tuner cleanly BEFORE
+    // spawning keyed multiview panes so surfaces never collide and tuners stay free.
+    await _player.shutdown();
+    if (!mounted || _exiting) return;
+    _guide.enterMultiview();
+    unawaited(_multiview.startMultiview(initialChannels: initial, multiServer: multiServer));
+  }
+
+  Future<void> _exitMultiview({LiveTvChannel? expandChannel}) async {
+    if (!_initialized || _exiting) return;
+    final multiServer = context.read<MultiServerProvider?>();
+    final target = expandChannel ?? _multiview.focusedPane?.channel ?? _guide.allChannels.firstOrNull;
+    await _multiview.stopAll();
+    if (!mounted || _exiting) return;
+    _guide.enterFullscreen();
+    if (target != null) {
+      unawaited(_player.tuneChannel(target, multiServer: multiServer, showBanner: true));
+    }
+  }
+
+  Future<void> _addMultiviewPane() async {
+    final multiServer = context.read<MultiServerProvider?>();
+    final pool = _activeChannels.isNotEmpty ? _activeChannels : _guide.allChannels;
+    final usedKeys = _multiview.panes
+        .map((p) => p.channel)
+        .whereType<LiveTvChannel>()
+        .map(liveTvChannelScopeKey)
+        .toSet();
+    final nextChannel = pool.where((ch) => !usedKeys.contains(liveTvChannelScopeKey(ch))).firstOrNull;
+    await _multiview.addPane(channel: nextChannel, multiServer: multiServer);
   }
 
   void _enterPip() {
@@ -310,6 +365,10 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
         _actionSheetChannel = null;
         _actionSheetProgram = null;
       });
+      return;
+    }
+    if (_guide.mode == LiveTvOverlayMode.multiview) {
+      unawaited(_exitMultiview());
       return;
     }
     if (_guide.mode == LiveTvOverlayMode.previewGuide && _sidebarExpanded) {
@@ -533,6 +592,14 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
         if (isRepeat) return false;
         _enterPip();
         return true;
+      case LiveTvRemoteAction.toggleMultiview:
+        if (isRepeat) return false;
+        if (_guide.mode == LiveTvOverlayMode.multiview) {
+          unawaited(_exitMultiview());
+        } else if (_multiview.isSupported) {
+          unawaited(_enterMultiview());
+        }
+        return true;
       case LiveTvRemoteAction.cycleAspectRatio:
         if (isRepeat) return false;
         unawaited(_player.cycleAspectMode());
@@ -687,10 +754,11 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
             child: Stack(
               fit: StackFit.expand,
               children: [
-                // Layer 1: Persistent Hardware Video Surface (Preview Box ↔ Full-Screen)
+                // Layer 1: Persistent Hardware Video Surface (Preview Box ↔ Full-Screen).
+                // Omitted in Multiview because MultiviewPlugin owns its own keyed panes.
                 if (mode == LiveTvOverlayMode.previewGuide)
                   Positioned.fromRect(rect: previewRect, child: videoLayer)
-                else
+                else if (mode != LiveTvOverlayMode.multiview)
                   Positioned.fill(child: videoLayer),
 
                 // Layer 2: Full-Screen Input Catcher (taps + D-pad + desktop wheel/shortcuts)
@@ -876,6 +944,7 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                       onToggleMute: () => unawaited(_player.toggleMute()),
                       onOpenSearch: _guide.openSearch,
                       onEnterPip: activePlayer == null ? null : _enterPip,
+                      onEnterMultiview: _multiview.isSupported ? () => unawaited(_enterMultiview()) : null,
                       onCycleAspectMode: () => unawaited(_player.cycleAspectMode()),
                       onOpenQuickSettings: _guide.openQuickSettings,
                       onExitLiveTv: () => unawaited(_exitLiveTv()),
@@ -890,6 +959,9 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                       enableBlur: _guide.rawBlurPreference,
                       autoPreviewOnFocus: _guide.autoPreviewOnFocus,
                       defaultView: _guide.defaultView,
+                      startInLiveTvOnLaunch:
+                          SettingsService.instanceOrNull?.read(SettingsService.startupSection) ==
+                          NavigationTabId.liveTv,
                       rowDensity: _guide.rowDensity,
                       accentPreset: _guide.accentPreset,
                       aspectMode: _player.aspectMode,
@@ -907,6 +979,20 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                       onBlurChanged: (v) => unawaited(_guide.setEnableFrostedBlur(v)),
                       onAutoPreviewChanged: (v) => unawaited(_guide.setAutoPreviewOnFocus(v)),
                       onDefaultViewChanged: (v) => unawaited(_guide.setDefaultView(v)),
+                      onStartInLiveTvChanged: (enabled) {
+                        final settings = SettingsService.instanceOrNull;
+                        if (settings == null) return;
+                        unawaited(
+                          settings
+                              .write(
+                                SettingsService.startupSection,
+                                enabled ? NavigationTabId.liveTv : NavigationTabId.discover,
+                              )
+                              .then((_) {
+                                if (mounted) setState(() {});
+                              }),
+                        );
+                      },
                       onRowDensityChanged: (v) => unawaited(_guide.setRowDensity(v)),
                       onAccentPresetChanged: (v) => unawaited(_guide.setAccentPreset(v)),
                       onCycleAspectMode: () => unawaited(_player.cycleAspectMode()),
@@ -919,6 +1005,7 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                       onSelectAudioTrack: (track) => unawaited(_player.selectAudioTrack(track)),
                       onSelectSubtitleTrack: (track) => unawaited(_player.selectSubtitleTrack(track)),
                       onEnterPip: _enterPip,
+                      onEnterMultiview: _multiview.isSupported ? () => unawaited(_enterMultiview()) : null,
                       onOpenSleepTimer: () => unawaited(_openSleepTimerDialog()),
                       onOpenSearch: _guide.openSearch,
                       onOpenGroupManager: _guide.openGroupManager,
@@ -976,6 +1063,30 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                       enableBlur: _guide.enableFrostedBlur,
                       accentColor: _guide.accentColor,
                       onClose: _handleBack,
+                    ),
+                  ),
+
+                if (mode == LiveTvOverlayMode.multiview)
+                  Positioned.fill(
+                    child: MultiviewOverlay(
+                      controller: _multiview,
+                      groups: groups,
+                      selectedGroupId: _guide.selectedGroupId,
+                      channels: visibleChannels.isNotEmpty ? visibleChannels : _guide.allChannels,
+                      currentProgramFor: _guide.currentProgramFor,
+                      isFavorite: _guide.isFavorite,
+                      opacity: _guide.overlayOpacity,
+                      enableBlur: _guide.enableFrostedBlur,
+                      accentColor: _guide.accentColor,
+                      showChannelNumbers: _guide.showChannelNumbers,
+                      showChannelLogos: _guide.showChannelLogos,
+                      onSelectGroup: _guide.selectGroup,
+                      onExpandChannelToFullScreen: (ch) => unawaited(_exitMultiview(expandChannel: ch)),
+                      onAssignChannelToPane: (paneIndex, ch) =>
+                          unawaited(_multiview.setPaneChannel(paneIndex, ch, multiServer: multiServer)),
+                      onRetryPane: (paneIndex) => unawaited(_multiview.retryPane(paneIndex, multiServer: multiServer)),
+                      onAddPaneRequested: () => unawaited(_addMultiviewPane()),
+                      onExitMultiview: () => unawaited(_exitMultiview()),
                     ),
                   ),
 

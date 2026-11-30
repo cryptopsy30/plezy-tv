@@ -59,6 +59,7 @@ class BottomInfoBar extends StatefulWidget {
   final VoidCallback onToggleMute;
   final VoidCallback? onOpenSearch;
   final VoidCallback? onEnterPip;
+  final VoidCallback? onEnterMultiview;
   final VoidCallback? onCycleAspectMode;
   final VoidCallback onOpenQuickSettings;
   final VoidCallback onExitLiveTv;
@@ -96,6 +97,7 @@ class BottomInfoBar extends StatefulWidget {
     required this.onToggleMute,
     this.onOpenSearch,
     this.onEnterPip,
+    this.onEnterMultiview,
     this.onCycleAspectMode,
     required this.onOpenQuickSettings,
     required this.onExitLiveTv,
@@ -183,6 +185,12 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
         icon: Symbols.picture_in_picture_alt_rounded,
         label: t.liveTvGuide.pictureInPicture,
         onPressed: widget.onEnterPip!,
+      ),
+    if (widget.onEnterMultiview != null)
+      _QuickActionItem(
+        icon: Symbols.splitscreen_rounded,
+        label: t.liveTvGuide.multiview,
+        onPressed: widget.onEnterMultiview!,
       ),
     if (widget.onCycleAspectMode != null)
       _QuickActionItem(

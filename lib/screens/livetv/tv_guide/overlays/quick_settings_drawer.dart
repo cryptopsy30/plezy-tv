@@ -18,6 +18,7 @@ class QuickSettingsDrawer extends StatefulWidget {
   final bool enableBlur;
   final bool autoPreviewOnFocus;
   final LiveTvDefaultView defaultView;
+  final bool startInLiveTvOnLaunch;
   final LiveTvRowDensity rowDensity;
   final LiveTvAccentPreset accentPreset;
   final LiveTvAspectMode aspectMode;
@@ -35,6 +36,7 @@ class QuickSettingsDrawer extends StatefulWidget {
   final ValueChanged<bool> onBlurChanged;
   final ValueChanged<bool> onAutoPreviewChanged;
   final ValueChanged<LiveTvDefaultView> onDefaultViewChanged;
+  final ValueChanged<bool>? onStartInLiveTvChanged;
   final ValueChanged<LiveTvRowDensity> onRowDensityChanged;
   final ValueChanged<LiveTvAccentPreset> onAccentPresetChanged;
   final VoidCallback onCycleAspectMode;
@@ -47,6 +49,7 @@ class QuickSettingsDrawer extends StatefulWidget {
   final ValueChanged<AudioTrack> onSelectAudioTrack;
   final ValueChanged<SubtitleTrack> onSelectSubtitleTrack;
   final VoidCallback onEnterPip;
+  final VoidCallback? onEnterMultiview;
   final VoidCallback onOpenSleepTimer;
   final VoidCallback onOpenSearch;
   final VoidCallback onOpenGroupManager;
@@ -63,6 +66,7 @@ class QuickSettingsDrawer extends StatefulWidget {
     required this.enableBlur,
     required this.autoPreviewOnFocus,
     required this.defaultView,
+    this.startInLiveTvOnLaunch = false,
     required this.rowDensity,
     required this.accentPreset,
     required this.aspectMode,
@@ -80,6 +84,7 @@ class QuickSettingsDrawer extends StatefulWidget {
     required this.onBlurChanged,
     required this.onAutoPreviewChanged,
     required this.onDefaultViewChanged,
+    this.onStartInLiveTvChanged,
     required this.onRowDensityChanged,
     required this.onAccentPresetChanged,
     required this.onCycleAspectMode,
@@ -92,6 +97,7 @@ class QuickSettingsDrawer extends StatefulWidget {
     required this.onSelectAudioTrack,
     required this.onSelectSubtitleTrack,
     required this.onEnterPip,
+    this.onEnterMultiview,
     required this.onOpenSleepTimer,
     required this.onOpenSearch,
     required this.onOpenGroupManager,
@@ -210,6 +216,13 @@ class _QuickSettingsDrawerState extends State<QuickSettingsDrawer> {
         subtitle: t.liveTvGuide.pictureInPictureSubtitle,
         onActivate: widget.onEnterPip,
       ),
+      if (widget.onEnterMultiview != null)
+        _SettingsEntry(
+          icon: Symbols.splitscreen_rounded,
+          title: t.liveTvGuide.multiview,
+          subtitle: t.liveTvGuide.multiviewSubtitle,
+          onActivate: widget.onEnterMultiview!,
+        ),
       _SettingsEntry(
         icon: Symbols.home_rounded,
         title: t.liveTvGuide.defaultOpeningView,
@@ -217,6 +230,14 @@ class _QuickSettingsDrawerState extends State<QuickSettingsDrawer> {
         onActivate: () => _cycleDefaultView(1),
         onStep: _cycleDefaultView,
       ),
+      if (widget.onStartInLiveTvChanged != null)
+        _SettingsEntry(
+          icon: Symbols.power_settings_new_rounded,
+          title: t.liveTvGuide.startInLiveTvOnLaunch,
+          subtitle: t.liveTvGuide.startInLiveTvSubtitle,
+          toggleValue: widget.startInLiveTvOnLaunch,
+          onActivate: () => widget.onStartInLiveTvChanged!(!widget.startInLiveTvOnLaunch),
+        ),
       _SettingsEntry(
         icon: Symbols.aspect_ratio_rounded,
         title: t.liveTvGuide.aspectRatio,

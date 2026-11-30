@@ -5,6 +5,7 @@
 #include "flutter/generated_plugin_registrant.h"
 #include "mpv/display_mode_manager.h"
 #include "mpv/mpv_plugin.h"
+#include "mpv/multiview_plugin.h"
 
 static constexpr wchar_t kWindowPlacementKey[] = L"Software\\Plezy";
 static constexpr wchar_t kWindowPlacementValue[] = L"WindowPlacement";
@@ -163,6 +164,7 @@ bool FlutterWindow::OnCreate() {
   MpvPlayerPluginRegisterWithRegistrar(flutter_controller_->engine()->GetRegistrarForPlugin("MpvPlayerPlugin"));
   MpvAudioPlayerPluginRegisterWithRegistrar(
       flutter_controller_->engine()->GetRegistrarForPlugin("MpvAudioPlayerPlugin"));
+  MultiviewPluginRegisterWithRegistrar(flutter_controller_->engine()->GetRegistrarForPlugin("MultiviewPlugin"));
 
   RegisterWindowChannel();
 

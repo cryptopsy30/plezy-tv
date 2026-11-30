@@ -4473,6 +4473,66 @@ class Translations$liveTvGuide$en {
 
 	/// en: 'REM'
 	String get reminderBadge => 'REM';
+
+	/// en: 'Multiview'
+	String get multiview => 'Multiview';
+
+	/// en: 'Watch up to 4 live channels side by side'
+	String get multiviewSubtitle => 'Watch up to 4 live channels side by side';
+
+	/// en: 'Exit Multiview'
+	String get exitMultiview => 'Exit Multiview';
+
+	/// en: 'Add Screen'
+	String get addScreen => 'Add Screen';
+
+	/// en: 'Remove Screen'
+	String get removeScreen => 'Remove Screen';
+
+	/// en: 'Change Channel'
+	String get changeChannel => 'Change Channel';
+
+	/// en: 'Swap Position'
+	String get swapPosition => 'Swap Position';
+
+	/// en: 'Change Layout'
+	String get changeLayout => 'Change Layout';
+
+	/// en: '2-Up Side by Side'
+	String get layoutSideBySide => '2-Up Side by Side';
+
+	/// en: '1 Large + 2 Small'
+	String get layoutOneBigTwoSmall => '1 Large + 2 Small';
+
+	/// en: '1 Large + 3 Small'
+	String get layoutOneBigThreeSmall => '1 Large + 3 Small';
+
+	/// en: '2×2 Grid'
+	String get layoutGrid2x2 => '2×2 Grid';
+
+	/// en: 'D-Pad / Click: Focus Audio • OK: Pane Menu • Double-OK: Full Screen'
+	String get multiviewFocusHint => 'D-Pad / Click: Focus Audio  •  OK: Pane Menu  •  Double-OK: Full Screen';
+
+	/// en: 'More Than 2 Live Streams?'
+	String get multiviewTvLimitTitle => 'More Than 2 Live Streams?';
+
+	/// en: 'Running 3 or 4 concurrent streams on Android TV / Fire TV hardware can exceed decoder or Plex tuner limits. Add another screen anyway?'
+	String get multiviewTvLimitMessage => 'Running 3 or 4 concurrent streams on Android TV / Fire TV hardware can exceed decoder or Plex tuner limits. Add another screen anyway?';
+
+	/// en: 'Add Anyway'
+	String get multiviewContinue => 'Add Anyway';
+
+	/// en: 'Stream unavailable (tuner busy or decoder limit)'
+	String get multiviewPaneError => 'Stream unavailable (tuner busy or decoder limit)';
+
+	/// en: 'Select Channel'
+	String get selectChannel => 'Select Channel';
+
+	/// en: 'Start in Live TV on Launch'
+	String get startInLiveTvOnLaunch => 'Start in Live TV on Launch';
+
+	/// en: 'Open Plezy directly into Live TV when launching the app'
+	String get startInLiveTvSubtitle => 'Open Plezy directly into Live TV when launching the app';
 }
 
 // Path: collections
@@ -10103,6 +10163,26 @@ extension on Translations {
 			'liveTvGuide.timeshiftPaused' => 'Paused',
 			'liveTvGuide.recordingScheduledBadge' => 'REC',
 			'liveTvGuide.reminderBadge' => 'REM',
+			'liveTvGuide.multiview' => 'Multiview',
+			'liveTvGuide.multiviewSubtitle' => 'Watch up to 4 live channels side by side',
+			'liveTvGuide.exitMultiview' => 'Exit Multiview',
+			'liveTvGuide.addScreen' => 'Add Screen',
+			'liveTvGuide.removeScreen' => 'Remove Screen',
+			'liveTvGuide.changeChannel' => 'Change Channel',
+			'liveTvGuide.swapPosition' => 'Swap Position',
+			'liveTvGuide.changeLayout' => 'Change Layout',
+			'liveTvGuide.layoutSideBySide' => '2-Up Side by Side',
+			'liveTvGuide.layoutOneBigTwoSmall' => '1 Large + 2 Small',
+			'liveTvGuide.layoutOneBigThreeSmall' => '1 Large + 3 Small',
+			'liveTvGuide.layoutGrid2x2' => '2×2 Grid',
+			'liveTvGuide.multiviewFocusHint' => 'D-Pad / Click: Focus Audio  •  OK: Pane Menu  •  Double-OK: Full Screen',
+			'liveTvGuide.multiviewTvLimitTitle' => 'More Than 2 Live Streams?',
+			'liveTvGuide.multiviewTvLimitMessage' => 'Running 3 or 4 concurrent streams on Android TV / Fire TV hardware can exceed decoder or Plex tuner limits. Add another screen anyway?',
+			'liveTvGuide.multiviewContinue' => 'Add Anyway',
+			'liveTvGuide.multiviewPaneError' => 'Stream unavailable (tuner busy or decoder limit)',
+			'liveTvGuide.selectChannel' => 'Select Channel',
+			'liveTvGuide.startInLiveTvOnLaunch' => 'Start in Live TV on Launch',
+			'liveTvGuide.startInLiveTvSubtitle' => 'Open Plezy directly into Live TV when launching the app',
 			'collections.title' => 'Collections',
 			'collections.collection' => 'Collection',
 			'collections.empty' => 'Collection is empty',
@@ -10475,6 +10555,8 @@ extension on Translations {
 			'companionRemote.session.connected' => 'Connected',
 			'companionRemote.session.serverRunning' => 'Remote server active',
 			'companionRemote.session.serverStopped' => 'Remote server stopped',
+			_ => null,
+		} ?? switch (path) {
 			'companionRemote.session.serverRunningDescription' => 'Mobile devices on your network can connect to this app',
 			'companionRemote.session.serverStoppedDescription' => 'Start the server to allow mobile devices to connect',
 			'companionRemote.session.usePhoneToControl' => 'Use your mobile device to control this app',
@@ -10495,8 +10577,6 @@ extension on Translations {
 			'companionRemote.pairing.validationHostFormat' => 'Format must be IP:port (e.g., 192.168.1.100:48632)',
 			'companionRemote.pairing.connectionTimedOut' => 'Connection timed out. Use the same network on both devices.',
 			'companionRemote.pairing.sessionNotFound' => 'Device not found. Make sure Plezy is running on the host.',
-			_ => null,
-		} ?? switch (path) {
 			'companionRemote.pairing.authFailed' => 'Authentication failed. Both devices need the same Plex account.',
 			'companionRemote.pairing.failedToConnect' => ({required Object error}) => 'Failed to connect: ${error}',
 			'companionRemote.remote.disconnectConfirm' => 'Do you want to disconnect from the remote session?',

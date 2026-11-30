@@ -34,6 +34,9 @@ enum LiveTvOverlayMode {
 
   /// Scheduled Plex DVR recordings & recording rules overlay.
   recordings,
+
+  /// Multi-channel split-screen Multiview (2-up to 4-up) with focus-follows-audio.
+  multiview,
 }
 
 /// Configurable opening view when first entering the Live TV section.
@@ -108,6 +111,69 @@ enum LiveTvAspectMode {
   ratio4x3;
 
   LiveTvAspectMode get next => values[(index + 1) % values.length];
+}
+
+/// Split-screen layout geometry presets for Phase 4 Multiview.
+enum LiveTvMultiviewLayout {
+  sideBySide(2),
+  oneBigTwoSmall(3),
+  oneBigThreeSmall(4),
+  grid2x2(4);
+
+  /// Maximum visible panes in this layout.
+  final int maxPanes;
+
+  const LiveTvMultiviewLayout(this.maxPanes);
+
+  /// Cycle layouts matching or expanding from the active pane count.
+  LiveTvMultiviewLayout nextForPaneCount(int paneCount) {
+    final candidates = [if (paneCount <= 2) sideBySide, if (paneCount <= 3) oneBigTwoSmall, oneBigThreeSmall, grid2x2];
+    final idx = candidates.indexOf(this);
+    if (idx < 0) return candidates.first;
+    return candidates[(idx + 1) % candidates.length];
+  }
+
+  /// Compute exact non-overlapping logical rects inside [bounds] (with thin
+  /// [gap] dividers between panes) so Flutter borders and native video surfaces
+  /// share identical pixel coordinates across Windows & Android.
+  List<Rect> computePaneRects(Rect bounds, int paneCount, {double gap = 3.0}) {
+    final count = paneCount.clamp(1, 4);
+    if (count == 1) return [bounds];
+
+    final l = bounds.left;
+    final t = bounds.top;
+    final w = bounds.width;
+    final h = bounds.height;
+    final halfW = (w - gap) / 2.0;
+    final halfH = (h - gap) / 2.0;
+
+    if (count == 2) {
+      // Portrait phone stacks 2-up vertically; landscape/TV/desktop splits side-by-side.
+      if (h > w * 1.15) {
+        return [Rect.fromLTWH(l, t, w, halfH), Rect.fromLTWH(l, t + halfH + gap, w, halfH)];
+      }
+      return [Rect.fromLTWH(l, t, halfW, h), Rect.fromLTWH(l + halfW + gap, t, halfW, h)];
+    }
+
+    if (this == LiveTvMultiviewLayout.grid2x2 || (count == 4 && this == LiveTvMultiviewLayout.sideBySide)) {
+      return [
+        Rect.fromLTWH(l, t, halfW, halfH),
+        Rect.fromLTWH(l + halfW + gap, t, halfW, halfH),
+        Rect.fromLTWH(l, t + halfH + gap, halfW, halfH),
+        if (count >= 4) Rect.fromLTWH(l + halfW + gap, t + halfH + gap, halfW, halfH),
+      ];
+    }
+
+    // L-layouts: 1 Large primary pane on the left (~67% width) + 2 or 3 stacked on the right.
+    final rightCount = count - 1;
+    final primaryW = (w - gap) * 0.67;
+    final sideW = w - gap - primaryW;
+    final sideH = (h - gap * (rightCount - 1)) / rightCount;
+    return [
+      Rect.fromLTWH(l, t, primaryW, h),
+      for (var i = 0; i < rightCount; i++) Rect.fromLTWH(l + primaryW + gap, t + i * (sideH + gap), sideW, sideH),
+    ];
+  }
 }
 
 /// Dynamic EPG genre smart groups inferred from airing program metadata.

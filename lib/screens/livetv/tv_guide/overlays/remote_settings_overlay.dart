@@ -70,6 +70,7 @@ class _RemoteSettingsOverlayState extends State<RemoteSettingsOverlay> {
     LiveTvRemoteAction.openQuickSettings => t.liveTvGuide.quickSettings,
     LiveTvRemoteAction.openSearch => t.liveTvGuide.searchGuide,
     LiveTvRemoteAction.enterPip => t.liveTvGuide.pictureInPicture,
+    LiveTvRemoteAction.toggleMultiview => t.liveTvGuide.multiview,
     LiveTvRemoteAction.cycleAspectRatio => t.liveTvGuide.aspectRatio,
     LiveTvRemoteAction.toggleClockOverlay => t.liveTvGuide.clockOverlay,
     LiveTvRemoteAction.toggleStatsOverlay => t.liveTvGuide.streamStatsHud,

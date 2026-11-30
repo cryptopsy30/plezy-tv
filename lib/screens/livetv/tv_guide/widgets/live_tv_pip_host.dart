@@ -38,6 +38,11 @@ class LiveTvPipHost extends StatefulWidget {
 class _LiveTvPipHostState extends State<LiveTvPipHost> {
   final LiveTvPipController _pip = LiveTvPipController.instance;
   bool _hovered = false;
+  // Anchor drag start in global coordinates so PiP tracks the mouse/finger 1:1
+  // even when Windows SetWindowPos takes a few milliseconds per frame (accumulating
+  // relative deltas from a stale pipRect caused severe drag lag on Windows).
+  Offset? _dragStartGlobal;
+  Offset? _dragStartTopLeft;
 
   @override
   void initState() {
@@ -162,8 +167,26 @@ class _LiveTvPipHostState extends State<LiveTvPipHost> {
                     : null,
                 child: GestureDetector(
                   onDoubleTap: () => unawaited(_expandToLiveTv()),
+                  onPanStart: (details) {
+                    _dragStartGlobal = details.globalPosition;
+                    _dragStartTopLeft = pipRect.topLeft;
+                  },
                   onPanUpdate: (details) {
-                    _pip.updatePosition(Offset(pipRect.left + details.delta.dx, pipRect.top + details.delta.dy));
+                    final startGlobal = _dragStartGlobal;
+                    final startTopLeft = _dragStartTopLeft;
+                    if (startGlobal != null && startTopLeft != null) {
+                      _pip.updatePosition(startTopLeft + (details.globalPosition - startGlobal));
+                    } else {
+                      _pip.updatePosition(Offset(pipRect.left + details.delta.dx, pipRect.top + details.delta.dy));
+                    }
+                  },
+                  onPanEnd: (_) {
+                    _dragStartGlobal = null;
+                    _dragStartTopLeft = null;
+                  },
+                  onPanCancel: () {
+                    _dragStartGlobal = null;
+                    _dragStartTopLeft = null;
                   },
                   child: Container(
                     decoration: BoxDecoration(

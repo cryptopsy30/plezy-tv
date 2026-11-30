@@ -195,6 +195,8 @@ class LiveTvGuideController extends ChangeNotifier {
     setMode(LiveTvOverlayMode.recordings);
   }
 
+  void enterMultiview() => setMode(LiveTvOverlayMode.multiview);
+
   /// Handle hardware/remote Back button cleanly without accidentally killing the app.
   ///
   /// Returns `true` when the Back press should exit the Live TV shell back to Plezy Home.
@@ -216,6 +218,7 @@ class LiveTvGuideController extends ChangeNotifier {
       case LiveTvOverlayMode.bottomInfoBar:
       case LiveTvOverlayMode.sideChannelList:
       case LiveTvOverlayMode.transparentEpg:
+      case LiveTvOverlayMode.multiview:
         _mode = LiveTvOverlayMode.fullscreen;
         notifyListeners();
         return false;
