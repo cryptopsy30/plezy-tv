@@ -67,6 +67,14 @@ class MpvPlayerPlugin : public flutter::Plugin {
 
   std::unique_ptr<MpvPlayer> player_;
   std::atomic<uint64_t> player_generation_{0};
+  // Geometry reported by Flutter's Video widget before initialize() creates
+  // player_. Replayed immediately after Initialize() so hwnd_ never stays stuck
+  // at its 100x100 creation placeholder while Video caches the already-sent rect.
+  struct PendingVideoRect {
+    RECT rect;
+    double device_pixel_ratio;
+  };
+  std::optional<PendingVideoRect> pending_video_rect_;
   DisplayModeManager display_mode_manager_;
   std::optional<int32_t> proc_id_;
   std::mutex platform_tasks_mutex_;

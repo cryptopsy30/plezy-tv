@@ -347,7 +347,12 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
     // native video rects reposition smoothly without ever reloading the stream.
     final Widget videoLayer = activePlayer == null
         ? const ColoredBox(color: Colors.black)
-        : Video(key: _videoKey, player: activePlayer, backgroundColor: Colors.black);
+        : Video(
+            key: _videoKey,
+            player: activePlayer,
+            backgroundColor: Colors.black,
+            hasFirstFrame: _player.hasFirstFrameListenable,
+          );
 
     return PopScope(
       canPop: false,

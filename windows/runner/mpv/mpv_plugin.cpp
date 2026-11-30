@@ -194,6 +194,11 @@ void MpvPlayerPlugin::HandleMethodCall(
       if (!audio_only_) {
         // Start hidden.
         player_->SetVisible(false);
+        // Replay any rect Flutter sent before initialize() created player_ so
+        // hwnd_ adopts the real viewport before open() shows it.
+        if (pending_video_rect_.has_value()) {
+          player_->SetRect(pending_video_rect_->rect, pending_video_rect_->device_pixel_ratio);
+        }
       }
       result->Success(flutter::EncodableValue(true));
     } else {
@@ -202,6 +207,7 @@ void MpvPlayerPlugin::HandleMethodCall(
     }
   } else if (method == "dispose") {
     player_generation_.fetch_add(1, std::memory_order_acq_rel);
+    pending_video_rect_.reset();
     if (player_) {
       player_->Dispose();
       player_.reset();
@@ -462,6 +468,7 @@ void MpvPlayerPlugin::HandleMethodCall(
     rect.bottom = get_int("bottom");
     double dpr = get_double("devicePixelRatio");
 
+    pending_video_rect_ = PendingVideoRect{rect, dpr};
     if (player_) {
       player_->SetRect(rect, dpr);
     }

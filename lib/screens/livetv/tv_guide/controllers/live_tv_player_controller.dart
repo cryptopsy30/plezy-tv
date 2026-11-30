@@ -43,7 +43,10 @@ class LiveTvPlayerController extends ChangeNotifier {
 
   bool _isTuning = false;
   bool _isBuffering = false;
-  bool _hasFirstFrame = false;
+  // Notifier handed to Video(hasFirstFrame:) so the video cutout stays opaque
+  // black during initial tune and channel-switch stop/re-open transitions
+  // instead of exposing the unpainted white view background behind Flutter.
+  final ValueNotifier<bool> _hasFirstFrameNotifier = ValueNotifier<bool>(false);
   bool _isMuted = false;
   bool _isZapBannerVisible = false;
   String? _errorKey;
@@ -92,7 +95,8 @@ class LiveTvPlayerController extends ChangeNotifier {
 
   bool get isTuning => _isTuning;
   bool get isBuffering => _isBuffering;
-  bool get hasFirstFrame => _hasFirstFrame;
+  bool get hasFirstFrame => _hasFirstFrameNotifier.value;
+  ValueListenable<bool> get hasFirstFrameListenable => _hasFirstFrameNotifier;
   bool get isMuted => _isMuted;
   bool get isZapBannerVisible => _isZapBannerVisible;
   bool get isPlaying => _player?.state.playing ?? false;
@@ -126,7 +130,7 @@ class LiveTvPlayerController extends ChangeNotifier {
 
     _playbackRestartSub = created.streams.playbackRestart.listen((_) {
       if (_disposed) return;
-      _hasFirstFrame = true;
+      _hasFirstFrameNotifier.value = true;
       _isTuning = false;
       _fallbackLevel = 0;
       _isRecovering = false;
@@ -267,7 +271,7 @@ class LiveTvPlayerController extends ChangeNotifier {
 
     _tuningChannel = channel;
     _isTuning = true;
-    _hasFirstFrame = false;
+    _hasFirstFrameNotifier.value = false;
     _errorKey = null;
     _fallbackLevel = 0;
     _isRecovering = false;
@@ -522,6 +526,7 @@ class LiveTvPlayerController extends ChangeNotifier {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _hasFirstFrameNotifier.dispose();
     unawaited(shutdown());
     super.dispose();
   }

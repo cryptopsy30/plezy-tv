@@ -225,10 +225,12 @@ void main() {
           try {
             await controller.tuneChannel(channels[0]);
             expect(controller.currentChannel?.key, 'ch-1');
+            expect(controller.hasFirstFrameListenable.value, isFalse);
 
             // Switching to ch-2 must stop player & send stopped timeline BEFORE tuning ch-2.
             await controller.tuneChannel(channels[1]);
             expect(controller.currentChannel?.key, 'ch-2');
+            expect(controller.hasFirstFrameListenable.value, isFalse);
             expect(events.indexOf('stopped:ch-1'), lessThan(events.indexOf('tune:ch-2')));
             expect(events.indexOf('player:stop'), lessThan(events.indexOf('tune:ch-2')));
 
