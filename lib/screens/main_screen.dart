@@ -73,7 +73,7 @@ import 'discover_screen.dart';
 import 'explore_screen.dart';
 import 'libraries/library_quick_picker_sheet.dart';
 import 'libraries/libraries_screen.dart';
-import 'livetv/live_tv_screen.dart';
+import 'livetv/tv_guide/live_tv_guide_launcher.dart';
 import 'search_screen.dart';
 import 'downloads/downloads_screen.dart';
 import 'settings/settings_screen.dart';
@@ -1256,7 +1256,14 @@ class _MainScreenState extends State<MainScreen>
         onLibraryOrderChanged: _onLibraryOrderChanged,
         onLibrarySelected: _handleLibrariesScreenSelected,
       ),
-      NavigationTabId.liveTv => LiveTvScreen(key: _screenKeys[tab]),
+      NavigationTabId.liveTv => LiveTvGuideLauncher(
+        key: _screenKeys[tab],
+        onExitToHome: () {
+          if (mounted && _currentTab == NavigationTabId.liveTv) {
+            _selectTab(NavigationTabId.discover);
+          }
+        },
+      ),
       NavigationTabId.search => SearchScreen(key: _screenKeys[tab]),
       NavigationTabId.downloads => DownloadsScreen(key: _screenKeys[tab]),
       NavigationTabId.settings => SettingsScreen(key: _screenKeys[tab]),

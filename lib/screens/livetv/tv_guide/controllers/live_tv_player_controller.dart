@@ -1,0 +1,492 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
+
+import '../../../../media/ids.dart';
+import '../../../../media/live_tv_support.dart';
+import '../../../../models/livetv_channel.dart';
+import '../../../../mpv/mpv.dart';
+import '../../../../providers/multi_server_provider.dart';
+import '../../../../services/livetv/live_tv_history_store.dart';
+import '../../../../services/playback_coordinator.dart';
+import '../../../../services/settings_service.dart';
+import '../../../../utils/app_logger.dart';
+import '../../../../utils/live_tv_player_navigation.dart';
+
+typedef LiveTvPlayerFactory = Player Function({required bool useExoPlayer, required bool hardwareDecoding});
+typedef LiveTvSessionStarter = Future<LiveTvPlaybackSession?> Function(LiveTvChannel channel);
+
+/// Owns one persistent [Player] across all Live TV guide & full-screen overlay modes.
+///
+/// Handles Plex/Jellyfin tune lifecycle, heartbeat timers, clean tuner abandonment,
+/// debounced Up/Down channel zapping (protecting Plex DVR tuners), previous-channel
+/// flipping, and stream recovery.
+class LiveTvPlayerController extends ChangeNotifier {
+  static const Duration defaultZapDebounce = Duration(milliseconds: 420);
+  static const Duration zapBannerTimeout = Duration(milliseconds: 3500);
+
+  final LiveTvHistoryStore? _historyStore;
+  final LiveTvPlayerFactory _playerFactory;
+  final LiveTvSessionStarter? _sessionStarterOverride;
+  final Duration zapDebounce;
+  final bool _manageCoordinator;
+
+  Player? _player;
+  LiveTvPlaybackSession? _session;
+  LiveTvChannel? _currentChannel;
+  LiveTvChannel? _previousChannel;
+  LiveTvChannel? _pendingZapChannel;
+  final List<String> _recentScopeKeys = [];
+
+  bool _isTuning = false;
+  bool _isBuffering = false;
+  bool _hasFirstFrame = false;
+  bool _isMuted = false;
+  bool _isZapBannerVisible = false;
+  String? _errorKey;
+  int _tuneGeneration = 0;
+  int _fallbackLevel = 0;
+  bool _isRecovering = false;
+  bool _disposed = false;
+
+  DateTime? _playbackStartTime;
+  Timer? _heartbeatTimer;
+  Timer? _initialHeartbeatTimer;
+  Timer? _zapDebounceTimer;
+  Timer? _zapBannerTimer;
+
+  StreamSubscription<bool>? _bufferingSub;
+  StreamSubscription<void>? _playbackRestartSub;
+  StreamSubscription<PlayerError>? _errorSub;
+  StreamSubscription<Tracks>? _tracksSub;
+  StreamSubscription<TrackSelection>? _trackSelectionSub;
+
+  LiveTvPlayerController({
+    LiveTvHistoryStore? historyStore,
+    LiveTvPlayerFactory? playerFactory,
+    this._sessionStarterOverride,
+    this.zapDebounce = defaultZapDebounce,
+    this._manageCoordinator = true,
+  }) : _historyStore = historyStore,
+       _playerFactory = playerFactory ?? _defaultPlayerFactory {
+    if (historyStore != null) {
+      _recentScopeKeys.addAll(historyStore.recentChannelScopeKeys);
+    }
+  }
+
+  static Player _defaultPlayerFactory({required bool useExoPlayer, required bool hardwareDecoding}) {
+    return Player(useExoPlayer: useExoPlayer, hardwareDecoding: hardwareDecoding);
+  }
+
+  Player? get player => _player;
+  LiveTvChannel? get currentChannel => _currentChannel;
+  LiveTvChannel? get previousChannel => _previousChannel;
+  LiveTvChannel? get pendingZapChannel => _pendingZapChannel;
+  LiveTvChannel? get displayChannel => _pendingZapChannel ?? _currentChannel;
+  List<String> get recentScopeKeys => List<String>.unmodifiable(_recentScopeKeys);
+
+  bool get isTuning => _isTuning;
+  bool get isBuffering => _isBuffering;
+  bool get hasFirstFrame => _hasFirstFrame;
+  bool get isMuted => _isMuted;
+  bool get isZapBannerVisible => _isZapBannerVisible;
+  bool get isPlaying => _player?.state.playing ?? false;
+  String? get errorKey => _errorKey;
+  Tracks get tracks => _player?.state.tracks ?? const Tracks();
+  TrackSelection get trackSelection => _player?.state.track ?? const TrackSelection();
+
+  /// Ensure the persistent [Player] is created and registered with [PlaybackCoordinator].
+  Future<Player> ensurePlayer() async {
+    final existing = _player;
+    if (existing != null && !existing.disposed) return existing;
+
+    if (_manageCoordinator) {
+      await PlaybackCoordinator.instance.claimVideo();
+      PlaybackCoordinator.instance.registerVideoSession(shutdown: shutdown, playerState: () => _player?.state);
+      unawaited(WakelockPlus.enable().catchError((Object _) {}));
+    }
+
+    final settings = SettingsService.instanceOrNull;
+    final useExo = settings?.read(SettingsService.useExoPlayer) ?? false;
+    final hwdec = settings?.read(SettingsService.enableHardwareDecoding) ?? true;
+    final created = _playerFactory(useExoPlayer: useExo, hardwareDecoding: hwdec);
+    _player = created;
+
+    _bufferingSub = created.streams.buffering.listen((buffering) {
+      if (_disposed || _isBuffering == buffering) return;
+      _isBuffering = buffering;
+      notifyListeners();
+    });
+
+    _playbackRestartSub = created.streams.playbackRestart.listen((_) {
+      if (_disposed) return;
+      _hasFirstFrame = true;
+      _isTuning = false;
+      _fallbackLevel = 0;
+      _isRecovering = false;
+      notifyListeners();
+    });
+
+    _tracksSub = created.streams.tracks.listen((_) {
+      if (!_disposed) notifyListeners();
+    });
+
+    _trackSelectionSub = created.streams.track.listen((_) {
+      if (!_disposed) notifyListeners();
+    });
+
+    _errorSub = created.streams.error.listen((err) {
+      if (_disposed) return;
+      appLogger.w('Live TV guide player error: ${err.message}');
+      unawaited(_recoverCurrentStream());
+    });
+
+    try {
+      await created.requestAudioFocus();
+    } catch (_) {
+      // Best-effort audio focus request on non-Android platforms.
+    }
+
+    notifyListeners();
+    return created;
+  }
+
+  /// Tune [channel] immediately, cancelling any pending debounced zap.
+  Future<void> tuneChannel(LiveTvChannel channel, {MultiServerProvider? multiServer, bool showBanner = false}) async {
+    if (_disposed) return;
+    _zapDebounceTimer?.cancel();
+    _zapDebounceTimer = null;
+    _pendingZapChannel = null;
+
+    if (showBanner) {
+      _showZapBannerTransient();
+    }
+
+    await _executeTune(channel, multiServer: multiServer);
+  }
+
+  /// Debounced Up/Down channel surf. Updates the displayed target channel and OSD
+  /// banner immediately, and issues a single backend tune only after [zapDebounce].
+  void zapByDelta(int delta, {required List<LiveTvChannel> channels, MultiServerProvider? multiServer}) {
+    if (_disposed || channels.isEmpty || delta == 0) return;
+
+    final anchor = _pendingZapChannel ?? _currentChannel;
+    var index = anchor == null
+        ? -1
+        : channels.indexWhere((c) => liveTvChannelScopeKey(c) == liveTvChannelScopeKey(anchor));
+    if (index < 0) {
+      index = delta > 0 ? 0 : channels.length - 1;
+    } else {
+      index = (index + delta) % channels.length;
+      if (index < 0) index += channels.length;
+    }
+
+    final target = channels[index];
+    _pendingZapChannel = target;
+    _errorKey = null;
+    _showZapBannerTransient();
+    notifyListeners();
+
+    _zapDebounceTimer?.cancel();
+    _zapDebounceTimer = Timer(zapDebounce, () {
+      if (_disposed) return;
+      final settled = _pendingZapChannel;
+      _pendingZapChannel = null;
+      if (settled != null) {
+        unawaited(_executeTune(settled, multiServer: multiServer));
+      }
+    });
+  }
+
+  /// Instant 1-button flip back to the previously watched channel.
+  Future<bool> switchToPreviousChannel({MultiServerProvider? multiServer}) async {
+    final prev = _previousChannel;
+    if (prev == null || _disposed) return false;
+    await tuneChannel(prev, multiServer: multiServer, showBanner: true);
+    return true;
+  }
+
+  Future<void> togglePlayPause() async {
+    final p = _player;
+    if (p == null || _disposed) return;
+    await p.playOrPause();
+    notifyListeners();
+  }
+
+  Future<void> toggleMute() async {
+    final p = _player;
+    if (p == null || _disposed) return;
+    _isMuted = !_isMuted;
+    await p.setVolume(_isMuted ? 0.0 : 100.0);
+    notifyListeners();
+  }
+
+  Future<void> selectAudioTrack(AudioTrack track) async {
+    final p = _player;
+    if (p == null || _disposed) return;
+    await p.selectAudioTrack(track);
+    notifyListeners();
+  }
+
+  Future<void> selectSubtitleTrack(SubtitleTrack track) async {
+    final p = _player;
+    if (p == null || _disposed) return;
+    await p.selectSubtitleTrack(track);
+    notifyListeners();
+  }
+
+  void hideZapBanner() {
+    _zapBannerTimer?.cancel();
+    if (!_isZapBannerVisible) return;
+    _isZapBannerVisible = false;
+    notifyListeners();
+  }
+
+  void _showZapBannerTransient() {
+    _isZapBannerVisible = true;
+    _zapBannerTimer?.cancel();
+    _zapBannerTimer = Timer(zapBannerTimeout, () {
+      if (_disposed) return;
+      _isZapBannerVisible = false;
+      notifyListeners();
+    });
+  }
+
+  Future<void> _executeTune(LiveTvChannel channel, {MultiServerProvider? multiServer}) async {
+    if (_disposed) return;
+    final generation = ++_tuneGeneration;
+    final outgoingChannel = _currentChannel;
+    final sameChannel =
+        outgoingChannel != null && liveTvChannelScopeKey(outgoingChannel) == liveTvChannelScopeKey(channel);
+
+    if (!sameChannel && outgoingChannel != null) {
+      _previousChannel = outgoingChannel;
+    }
+
+    _currentChannel = channel;
+    _isTuning = true;
+    _hasFirstFrame = false;
+    _errorKey = null;
+    _fallbackLevel = 0;
+    _isRecovering = false;
+    _recordRecent(channel);
+    notifyListeners();
+
+    LiveTvPlaybackSession? newSession;
+    try {
+      final activePlayer = await ensurePlayer();
+      if (_disposed || generation != _tuneGeneration) return;
+
+      newSession = await _startSession(channel, multiServer);
+      if (newSession == null) {
+        if (_disposed || generation != _tuneGeneration) return;
+        _isTuning = false;
+        _errorKey = 'failedToStartChannel';
+        notifyListeners();
+        return;
+      }
+
+      if (_disposed || generation != _tuneGeneration) {
+        unawaited(newSession.discard());
+        return;
+      }
+
+      final streamUrl = await newSession.streamUrlAt();
+      if (streamUrl == null || _disposed || generation != _tuneGeneration) {
+        unawaited(newSession.discard());
+        if (!_disposed && generation == _tuneGeneration) {
+          _isTuning = false;
+          _errorKey = 'failedToBuildStreamUrl';
+          notifyListeners();
+        }
+        return;
+      }
+
+      final previousSession = _session;
+      _stopHeartbeats();
+      if (previousSession != null) {
+        unawaited(_sendStoppedTimeline(previousSession));
+      }
+
+      _session = newSession;
+      _playbackStartTime = DateTime.now();
+
+      await activePlayer.open(Media(streamUrl), isLive: true, play: true);
+      if (_disposed || generation != _tuneGeneration) return;
+
+      _startHeartbeats(newSession, generation);
+      notifyListeners();
+    } catch (e, stackTrace) {
+      appLogger.e('Live TV tune failed for ${channel.displayName}', error: e, stackTrace: stackTrace);
+      final orphan = newSession;
+      if (orphan != null && !identical(orphan, _session)) {
+        unawaited(orphan.discard());
+      }
+      if (!_disposed && generation == _tuneGeneration) {
+        _isTuning = false;
+        _errorKey = 'liveStreamFailed';
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<LiveTvPlaybackSession?> _startSession(LiveTvChannel channel, MultiServerProvider? multiServer) async {
+    final override = _sessionStarterOverride;
+    if (override != null) return override(channel);
+    if (multiServer == null) return null;
+
+    final serverInfo = liveTvServerInfoForChannel(multiServer, channel);
+    if (serverInfo == null) return null;
+    final client = multiServer.getClientForServer(ServerId(serverInfo.serverId));
+    if (client == null) return null;
+
+    return client.liveTv.startPlayback(channel.key, dvrKey: serverInfo.dvrKey);
+  }
+
+  Future<void> _recoverCurrentStream() async {
+    final session = _session;
+    final activePlayer = _player;
+    if (_disposed || _isRecovering || session == null || activePlayer == null || _fallbackLevel >= 2) {
+      return;
+    }
+
+    _isRecovering = true;
+    final generation = _tuneGeneration;
+    _fallbackLevel++;
+    final directStream = _fallbackLevel < 1;
+    final directStreamAudio = _fallbackLevel < 2;
+
+    try {
+      final recovered = await session.recover(directStream: directStream, directStreamAudio: directStreamAudio);
+      if (_disposed || generation != _tuneGeneration) {
+        if (recovered != null && !identical(recovered, session)) {
+          unawaited(recovered.discard());
+        }
+        return;
+      }
+      if (recovered == null) {
+        _isRecovering = false;
+        _errorKey = 'liveStreamFailed';
+        notifyListeners();
+        return;
+      }
+      final url = await recovered.streamUrlAt();
+      if (url == null || _disposed || generation != _tuneGeneration) {
+        if (!identical(recovered, session)) unawaited(recovered.discard());
+        _isRecovering = false;
+        return;
+      }
+      _session = recovered;
+      await activePlayer.open(Media(url), isLive: true, play: true);
+    } catch (e) {
+      appLogger.w('Live TV stream recovery failed', error: e);
+    } finally {
+      _isRecovering = false;
+    }
+  }
+
+  void _startHeartbeats(LiveTvPlaybackSession session, int generation) {
+    _stopHeartbeats();
+    _initialHeartbeatTimer = Timer(const Duration(seconds: 3), () {
+      if (_disposed || generation != _tuneGeneration || !identical(_session, session)) return;
+      unawaited(_reportHeartbeat(session));
+    });
+    _heartbeatTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+      if (_disposed || generation != _tuneGeneration || !identical(_session, session)) return;
+      unawaited(_reportHeartbeat(session));
+    });
+  }
+
+  void _stopHeartbeats() {
+    _initialHeartbeatTimer?.cancel();
+    _initialHeartbeatTimer = null;
+    _heartbeatTimer?.cancel();
+    _heartbeatTimer = null;
+  }
+
+  Future<void> _reportHeartbeat(LiveTvPlaybackSession session) async {
+    final start = _playbackStartTime;
+    final positionMs = start == null ? 0 : DateTime.now().difference(start).inMilliseconds;
+    final durationMs = session.program.durationMs ?? 0;
+    final state = (_player?.state.playing ?? true) ? 'playing' : 'paused';
+    try {
+      await session.reportTimeline(state: state, positionMs: positionMs, durationMs: durationMs);
+    } catch (e) {
+      appLogger.d('Live TV heartbeat failed', error: e);
+    }
+  }
+
+  Future<void> _sendStoppedTimeline(LiveTvPlaybackSession session) async {
+    final start = _playbackStartTime;
+    final positionMs = start == null ? 0 : DateTime.now().difference(start).inMilliseconds;
+    final durationMs = session.program.durationMs ?? 0;
+    try {
+      await session.reportTimeline(state: 'stopped', positionMs: positionMs, durationMs: durationMs);
+    } catch (_) {
+      // Best-effort cleanup so backend frees the tuner.
+    }
+  }
+
+  void _recordRecent(LiveTvChannel channel) {
+    final key = liveTvChannelScopeKey(channel);
+    _recentScopeKeys.remove(key);
+    _recentScopeKeys.insert(0, key);
+    if (_recentScopeKeys.length > LiveTvHistoryStore.maxRecentChannels) {
+      _recentScopeKeys.removeRange(LiveTvHistoryStore.maxRecentChannels, _recentScopeKeys.length);
+    }
+    final store = _historyStore;
+    if (store != null) {
+      unawaited(store.recordChannelWatched(key));
+    }
+  }
+
+  /// Stop live playback, notify the server to release its tuner, and dispose the [Player].
+  Future<void> shutdown() async {
+    _tuneGeneration++;
+    _zapDebounceTimer?.cancel();
+    _zapDebounceTimer = null;
+    _zapBannerTimer?.cancel();
+    _zapBannerTimer = null;
+    _stopHeartbeats();
+
+    final session = _session;
+    _session = null;
+    if (session != null) {
+      await _sendStoppedTimeline(session);
+    }
+
+    await _bufferingSub?.cancel();
+    _bufferingSub = null;
+    await _playbackRestartSub?.cancel();
+    _playbackRestartSub = null;
+    await _errorSub?.cancel();
+    _errorSub = null;
+    await _tracksSub?.cancel();
+    _tracksSub = null;
+    await _trackSelectionSub?.cancel();
+    _trackSelectionSub = null;
+
+    final activePlayer = _player;
+    _player = null;
+    if (activePlayer != null && !activePlayer.disposed) {
+      try {
+        await activePlayer.abandonAudioFocus();
+      } catch (_) {}
+      await activePlayer.dispose();
+    }
+
+    if (_manageCoordinator) {
+      unawaited(WakelockPlus.disable().catchError((Object _) {}));
+      PlaybackCoordinator.instance.unregisterVideoSession(shutdown);
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    unawaited(shutdown());
+    super.dispose();
+  }
+}
