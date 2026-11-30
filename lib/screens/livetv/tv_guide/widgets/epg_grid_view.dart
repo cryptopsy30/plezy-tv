@@ -316,6 +316,7 @@ class _EpgGridViewState extends State<EpgGridView> {
 
     final use24h = widget.use24HourClock ?? MediaQuery.alwaysUse24HourFormatOf(context);
     final timeFmt = use24h ? DateFormat.Hm() : DateFormat.jm();
+    final channelColWidth = MediaQuery.sizeOf(context).width < 640 ? 142.0 : _channelColWidth;
     final now = DateTime.now();
     final nowOffsetPx = now.difference(widget.gridStart).inMinutes * _pixelsPerMinute;
     final showNowLine = nowOffsetPx >= 0 && nowOffsetPx <= _totalGridWidth;
@@ -336,7 +337,7 @@ class _EpgGridViewState extends State<EpgGridView> {
             child: Row(
               children: [
                 Container(
-                  width: _channelColWidth,
+                  width: channelColWidth,
                   height: _headerHeight,
                   padding: const EdgeInsets.symmetric(horizontal: 10),
                   decoration: const BoxDecoration(
@@ -430,7 +431,7 @@ class _EpgGridViewState extends State<EpgGridView> {
               children: [
                 // Sticky Channel Column
                 SizedBox(
-                  width: _channelColWidth,
+                  width: channelColWidth,
                   child: ListView.builder(
                     controller: _channelVScroll,
                     itemExtent: _rowHeight,

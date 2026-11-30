@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -176,8 +177,10 @@ class _SideChannelDrawerState extends State<SideChannelDrawer> {
   @override
   Widget build(BuildContext context) {
     final screenWidth = MediaQuery.sizeOf(context).width;
-    final groupsWidth = _showingGroups ? 200.0 : 0.0;
-    final channelsWidth = (screenWidth * 0.34).clamp(280.0, 400.0);
+    final maxTotalWidth = screenWidth * 0.92;
+    final groupsWidth = _showingGroups ? math.min(185.0, maxTotalWidth * 0.44) : 0.0;
+    final availableChannelsWidth = math.max(160.0, maxTotalWidth - groupsWidth);
+    final channelsWidth = math.min((screenWidth * 0.34).clamp(240.0, 400.0), availableChannelsWidth);
     final selectedGroup = widget.groups.where((g) => g.id == widget.selectedGroupId).firstOrNull;
 
     Widget panel = Container(

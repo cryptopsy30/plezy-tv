@@ -137,24 +137,34 @@ class _GroupManagerOverlayState extends State<GroupManagerOverlay> {
             return KeyEventResult.ignored;
           },
           child: Padding(
-            padding: const EdgeInsets.all(24),
+            padding: EdgeInsets.all(MediaQuery.sizeOf(context).width < 680 ? 12 : 24),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Header
-                Row(
+                // Header wraps cleanly on narrow desktop windows and mobile phones.
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    AppIcon(Symbols.folder_managed_rounded, size: 22, color: widget.accentColor),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        t.liveTvGuide.manageGroupsAndChannels,
-                        style: const TextStyle(
-                          color: LiveTvGuidePalette.textPrimary,
-                          fontSize: 18,
-                          fontWeight: FontWeight.w800,
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        AppIcon(Symbols.folder_managed_rounded, size: 22, color: widget.accentColor),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            t.liveTvGuide.manageGroupsAndChannels,
+                            style: const TextStyle(
+                              color: LiveTvGuidePalette.textPrimary,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
-                      ),
+                      ],
                     ),
                     _TabChip(
                       label: t.liveTvGuide.customGroups,
@@ -162,14 +172,12 @@ class _GroupManagerOverlayState extends State<GroupManagerOverlay> {
                       accent: widget.accentColor,
                       onTap: () => setState(() => _activeTab = 0),
                     ),
-                    const SizedBox(width: 8),
                     _TabChip(
                       label: t.liveTvGuide.channelOrderAndVisibility,
                       selected: _activeTab == 1,
                       accent: widget.accentColor,
                       onTap: () => setState(() => _activeTab = 1),
                     ),
-                    const SizedBox(width: 12),
                     _TabChip(
                       label: t.common.close,
                       selected: false,
@@ -179,7 +187,7 @@ class _GroupManagerOverlayState extends State<GroupManagerOverlay> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 14),
                 Expanded(
                   child: _activeTab == 0
                       ? _buildCustomGroupsTab(customGroups, selectedGroup, allChannels)
@@ -206,194 +214,110 @@ class _GroupManagerOverlayState extends State<GroupManagerOverlay> {
     LiveTvCustomGroup? selectedGroup,
     List<LiveTvChannel> allChannels,
   ) {
-    return Row(
-      children: [
-        // Left pane: Custom group list + Create button
-        SizedBox(
-          width: 280,
-          child: Container(
-            padding: const EdgeInsets.all(12),
-            decoration: const BoxDecoration(
-              color: LiveTvGuidePalette.surface,
-              borderRadius: BorderRadius.all(Radius.circular(12)),
-              border: Border.fromBorderSide(BorderSide(color: LiveTvGuidePalette.borderSubtle)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                ClickableCursor(
-                  child: FilledButton.icon(
-                    onPressed: () => _promptCreateOrRenameGroup(),
-                    icon: const AppIcon(Symbols.add_rounded, size: 18),
-                    label: Text(t.liveTvGuide.createGroup),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Expanded(
-                  child: customGroups.isEmpty
-                      ? Center(
-                          child: Text(
-                            t.liveTvGuide.noCustomGroups,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(color: LiveTvGuidePalette.textMuted, fontSize: 13),
-                          ),
-                        )
-                      : ListView.separated(
-                          itemCount: customGroups.length,
-                          separatorBuilder: (_, _) => const SizedBox(height: 6),
-                          itemBuilder: (context, index) {
-                            final group = customGroups[index];
-                            final selected = selectedGroup?.id == group.id;
-                            return ClickableCursor(
-                              child: GestureDetector(
-                                onTap: () => setState(() => _selectedCustomGroupId = group.id),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                                  decoration: BoxDecoration(
-                                    color: selected
-                                        ? LiveTvGuidePalette.cellFocused
-                                        : LiveTvGuidePalette.surfaceElevated,
-                                    borderRadius: const BorderRadius.all(Radius.circular(8)),
-                                    border: Border.fromBorderSide(
-                                      BorderSide(
-                                        color: selected ? widget.accentColor : LiveTvGuidePalette.borderSubtle,
-                                      ),
-                                    ),
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      Expanded(
-                                        child: Text(
-                                          '${group.name} (${group.channelScopeKeys.length})',
-                                          style: const TextStyle(
-                                            color: LiveTvGuidePalette.textPrimary,
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ),
-                                      if (index > 0)
-                                        IconButton(
-                                          visualDensity: VisualDensity.compact,
-                                          icon: const AppIcon(
-                                            Symbols.arrow_upward_rounded,
-                                            size: 16,
-                                            color: LiveTvGuidePalette.textSecondary,
-                                          ),
-                                          onPressed: () => widget.guide.moveCustomGroup(index, index - 1),
-                                        ),
-                                      if (index < customGroups.length - 1)
-                                        IconButton(
-                                          visualDensity: VisualDensity.compact,
-                                          icon: const AppIcon(
-                                            Symbols.arrow_downward_rounded,
-                                            size: 16,
-                                            color: LiveTvGuidePalette.textSecondary,
-                                          ),
-                                          onPressed: () => widget.guide.moveCustomGroup(index, index + 1),
-                                        ),
-                                      IconButton(
-                                        visualDensity: VisualDensity.compact,
-                                        icon: const AppIcon(
-                                          Symbols.edit_rounded,
-                                          size: 16,
-                                          color: LiveTvGuidePalette.textSecondary,
-                                        ),
-                                        onPressed: () => _promptCreateOrRenameGroup(existing: group),
-                                      ),
-                                      IconButton(
-                                        visualDensity: VisualDensity.compact,
-                                        icon: const AppIcon(
-                                          Symbols.delete_rounded,
-                                          size: 16,
-                                          color: LiveTvGuidePalette.liveRed,
-                                        ),
-                                        onPressed: () async {
-                                          await widget.guide.deleteCustomGroup(group.id);
-                                          if (mounted) {
-                                            setState(
-                                              () => _selectedCustomGroupId = widget.guide.customGroups.firstOrNull?.id,
-                                            );
-                                          }
-                                        },
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                ),
-              ],
+    final isCompact = MediaQuery.sizeOf(context).width < 700;
+    final groupsPane = Container(
+      padding: const EdgeInsets.all(12),
+      decoration: const BoxDecoration(
+        color: LiveTvGuidePalette.surface,
+        borderRadius: BorderRadius.all(Radius.circular(12)),
+        border: Border.fromBorderSide(BorderSide(color: LiveTvGuidePalette.borderSubtle)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ClickableCursor(
+            child: FilledButton.icon(
+              onPressed: () => _promptCreateOrRenameGroup(),
+              icon: const AppIcon(Symbols.add_rounded, size: 18),
+              label: Text(t.liveTvGuide.createGroup),
             ),
           ),
-        ),
-        const SizedBox(width: 16),
-        // Right pane: Channel membership checklist for selected custom group
-        Expanded(
-          child: Container(
-            padding: const EdgeInsets.all(12),
-            decoration: const BoxDecoration(
-              color: LiveTvGuidePalette.surface,
-              borderRadius: BorderRadius.all(Radius.circular(12)),
-              border: Border.fromBorderSide(BorderSide(color: LiveTvGuidePalette.borderSubtle)),
-            ),
-            child: selectedGroup == null
+          const SizedBox(height: 12),
+          Expanded(
+            child: customGroups.isEmpty
                 ? Center(
                     child: Text(
-                      t.liveTvGuide.selectOrCreateGroupHint,
+                      t.liveTvGuide.noCustomGroups,
+                      textAlign: TextAlign.center,
                       style: const TextStyle(color: LiveTvGuidePalette.textMuted, fontSize: 13),
                     ),
                   )
                 : ListView.separated(
-                    itemCount: allChannels.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 4),
+                    itemCount: customGroups.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 6),
                     itemBuilder: (context, index) {
-                      final ch = allChannels[index];
-                      final member = selectedGroup.channelScopeKeys.contains(liveTvChannelScopeKey(ch));
+                      final group = customGroups[index];
+                      final selected = selectedGroup?.id == group.id;
                       return ClickableCursor(
                         child: GestureDetector(
-                          onTap: () => widget.guide.toggleChannelInCustomGroup(selectedGroup.id, ch),
+                          onTap: () => setState(() => _selectedCustomGroupId = group.id),
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                             decoration: BoxDecoration(
-                              color: member ? LiveTvGuidePalette.cellFocused : LiveTvGuidePalette.cellDefault,
+                              color: selected ? LiveTvGuidePalette.cellFocused : LiveTvGuidePalette.surfaceElevated,
                               borderRadius: const BorderRadius.all(Radius.circular(8)),
                               border: Border.fromBorderSide(
-                                BorderSide(color: member ? widget.accentColor : LiveTvGuidePalette.borderSubtle),
+                                BorderSide(color: selected ? widget.accentColor : LiveTvGuidePalette.borderSubtle),
                               ),
                             ),
                             child: Row(
                               children: [
-                                AppIcon(
-                                  member ? Symbols.check_box_rounded : Symbols.check_box_outline_blank_rounded,
-                                  size: 18,
-                                  color: member ? widget.accentColor : LiveTvGuidePalette.textMuted,
-                                ),
-                                const SizedBox(width: 10),
-                                ChannelLogoBadge(channel: ch, width: 32, height: 22),
-                                const SizedBox(width: 10),
-                                if (ch.number != null && ch.number!.isNotEmpty) ...[
-                                  Text(
-                                    ch.number!,
-                                    style: TextStyle(
-                                      color: widget.accentColor,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w800,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                ],
                                 Expanded(
                                   child: Text(
-                                    ch.displayName,
-                                    style: const TextStyle(color: LiveTvGuidePalette.textPrimary, fontSize: 13),
+                                    '${group.name} (${group.channelScopeKeys.length})',
+                                    style: const TextStyle(
+                                      color: LiveTvGuidePalette.textPrimary,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                    ),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                   ),
+                                ),
+                                if (index > 0)
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    icon: const AppIcon(
+                                      Symbols.arrow_upward_rounded,
+                                      size: 16,
+                                      color: LiveTvGuidePalette.textSecondary,
+                                    ),
+                                    onPressed: () => widget.guide.moveCustomGroup(index, index - 1),
+                                  ),
+                                if (index < customGroups.length - 1)
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    icon: const AppIcon(
+                                      Symbols.arrow_downward_rounded,
+                                      size: 16,
+                                      color: LiveTvGuidePalette.textSecondary,
+                                    ),
+                                    onPressed: () => widget.guide.moveCustomGroup(index, index + 1),
+                                  ),
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  icon: const AppIcon(
+                                    Symbols.edit_rounded,
+                                    size: 16,
+                                    color: LiveTvGuidePalette.textSecondary,
+                                  ),
+                                  onPressed: () => _promptCreateOrRenameGroup(existing: group),
+                                ),
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  icon: const AppIcon(
+                                    Symbols.delete_rounded,
+                                    size: 16,
+                                    color: LiveTvGuidePalette.liveRed,
+                                  ),
+                                  onPressed: () async {
+                                    await widget.guide.deleteCustomGroup(group.id);
+                                    if (mounted) {
+                                      setState(
+                                        () => _selectedCustomGroupId = widget.guide.customGroups.firstOrNull?.id,
+                                      );
+                                    }
+                                  },
                                 ),
                               ],
                             ),
@@ -403,7 +327,91 @@ class _GroupManagerOverlayState extends State<GroupManagerOverlay> {
                     },
                   ),
           ),
-        ),
+        ],
+      ),
+    );
+
+    final membershipPane = Container(
+      padding: const EdgeInsets.all(12),
+      decoration: const BoxDecoration(
+        color: LiveTvGuidePalette.surface,
+        borderRadius: BorderRadius.all(Radius.circular(12)),
+        border: Border.fromBorderSide(BorderSide(color: LiveTvGuidePalette.borderSubtle)),
+      ),
+      child: selectedGroup == null
+          ? Center(
+              child: Text(
+                t.liveTvGuide.selectOrCreateGroupHint,
+                style: const TextStyle(color: LiveTvGuidePalette.textMuted, fontSize: 13),
+              ),
+            )
+          : ListView.separated(
+              itemCount: allChannels.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 4),
+              itemBuilder: (context, index) {
+                final ch = allChannels[index];
+                final member = selectedGroup.channelScopeKeys.contains(liveTvChannelScopeKey(ch));
+                return ClickableCursor(
+                  child: GestureDetector(
+                    onTap: () => widget.guide.toggleChannelInCustomGroup(selectedGroup.id, ch),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: member ? LiveTvGuidePalette.cellFocused : LiveTvGuidePalette.cellDefault,
+                        borderRadius: const BorderRadius.all(Radius.circular(8)),
+                        border: Border.fromBorderSide(
+                          BorderSide(color: member ? widget.accentColor : LiveTvGuidePalette.borderSubtle),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          AppIcon(
+                            member ? Symbols.check_box_rounded : Symbols.check_box_outline_blank_rounded,
+                            size: 18,
+                            color: member ? widget.accentColor : LiveTvGuidePalette.textMuted,
+                          ),
+                          const SizedBox(width: 10),
+                          ChannelLogoBadge(channel: ch, width: 32, height: 22),
+                          const SizedBox(width: 10),
+                          if (ch.number != null && ch.number!.isNotEmpty) ...[
+                            Text(
+                              ch.number!,
+                              style: TextStyle(color: widget.accentColor, fontSize: 12, fontWeight: FontWeight.w800),
+                            ),
+                            const SizedBox(width: 8),
+                          ],
+                          Expanded(
+                            child: Text(
+                              ch.displayName,
+                              style: const TextStyle(color: LiveTvGuidePalette.textPrimary, fontSize: 13),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+    );
+
+    if (isCompact) {
+      return Column(
+        children: [
+          SizedBox(height: 210, child: groupsPane),
+          const SizedBox(height: 12),
+          Expanded(child: membershipPane),
+        ],
+      );
+    }
+
+    return Row(
+      children: [
+        SizedBox(width: 280, child: groupsPane),
+        const SizedBox(width: 16),
+        Expanded(child: membershipPane),
       ],
     );
   }

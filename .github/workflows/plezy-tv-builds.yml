@@ -198,8 +198,8 @@ jobs:
           Rolling development build from branch \`${GITHUB_REF_NAME}\` at commit \`${SHORT_SHA}\`.
 
           - **Windows x64**: \`PlezyTV-Windows-x64.zip\` (extract and run \`plezy.exe\`)
-          - **Firestick 4K Max / Cube (64-bit)**: \`PlezyTV-arm64-v8a.apk\`
-          - **Firestick (32-bit)**: \`PlezyTV-armeabi-v7a.apk\`
+          - **Android Phone / Tablet & Firestick 4K Max / Cube (64-bit)**: \`PlezyTV-arm64-v8a.apk\`
+          - **Firestick / older Android (32-bit)**: \`PlezyTV-armeabi-v7a.apk\`
 
           Workflow run: https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
           EOF

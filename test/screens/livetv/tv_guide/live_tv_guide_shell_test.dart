@@ -167,4 +167,68 @@ void main() {
       );
     },
   );
+
+  testWidgets('LiveTvGuideShell renders cleanly on narrow mobile/window widths without overflow', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final nowEpoch = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final ch1 = LiveTvChannel(key: '1', number: '2.1', callSign: 'NBC', title: 'NBC', hd: true);
+    final prog1 = LiveTvProgram(
+      title: 'Evening News',
+      beginsAt: nowEpoch - 600,
+      endsAt: nowEpoch + 1200,
+      channelIdentifier: '1',
+    );
+    final guide = LiveTvGuideController()..seedForTest(channels: [ch1], programs: [prog1]);
+    addTearDown(guide.dispose);
+
+    await withMockPlayerChannels(
+      methodChannelName: 'com.plezy/exo_player',
+      eventChannelName: 'com.plezy/exo_player/events',
+      methodHandler: (MethodCall call) async => call.method == 'initialize' ? true : null,
+      testBody: () async {
+        final playerCtrl = LiveTvPlayerController(
+          playerFactory: ({required useExoPlayer, required hardwareDecoding}) => PlayerAndroid(),
+          sessionStarterOverride: (_) async => _StubLiveSession(),
+          manageCoordinator: false,
+        );
+        try {
+          await tester.runAsync(() => playerCtrl.tuneChannel(ch1));
+          await tester.pumpWidget(
+            TranslationProvider(
+              child: MaterialApp(
+                home: LiveTvGuideShell(guideController: guide, playerController: playerCtrl, autoLoad: false),
+              ),
+            ),
+          );
+          await tester.pump();
+          expect(find.byType(PreviewGuideOverlay), findsOneWidget);
+
+          guide.toggleBottomInfoBar();
+          await tester.pump();
+          expect(find.byType(BottomInfoBar), findsOneWidget);
+          // Exit Live TV and Overlay Guide buttons remain visible (wrapped, never clipped off-screen).
+          expect(find.text(t.liveTvGuide.exitLiveTv), findsOneWidget);
+          expect(find.text(t.liveTvGuide.overlayGuide), findsOneWidget);
+
+          guide.toggleTransparentEpg();
+          await tester.pump();
+          expect(find.byType(TransparentEpgOverlay), findsOneWidget);
+
+          guide.openGroupManager();
+          await tester.pump();
+          expect(find.byType(GroupManagerOverlay), findsOneWidget);
+
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump();
+        } finally {
+          await tester.runAsync(() => playerCtrl.shutdown());
+          playerCtrl.dispose();
+        }
+      },
+    );
+  });
 }

@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -372,8 +373,9 @@ class _QuickSettingsDrawerState extends State<QuickSettingsDrawer> {
   Widget build(BuildContext context) {
     final entries = _buildEntries();
     final accent = widget.accentPreset.color;
+    final drawerWidth = math.min(370.0, MediaQuery.sizeOf(context).width * 0.9);
     Widget panel = Container(
-      width: 370,
+      width: drawerWidth,
       height: double.infinity,
       decoration: BoxDecoration(
         color: LiveTvGuidePalette.scrim(widget.opacity),
