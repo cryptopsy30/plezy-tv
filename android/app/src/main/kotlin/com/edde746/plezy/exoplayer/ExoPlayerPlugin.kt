@@ -148,6 +148,7 @@ class ExoPlayerPlugin :
   // PlayerAndroid.setProperty), so the fallback core has to be seeded from the
   // last configured value or it loses the fork's P7/P5 handling entirely.
   private var dvConversionMode = "auto"
+  private var pendingVideoRect: IntArray? = null
   private var currentExternalSubtitles: List<Map<String, Any?>>? = null
 
   // FlutterPlugin
@@ -177,6 +178,7 @@ class ExoPlayerPlugin :
     mpvCoreNeedsReplacement = false
     fallbackMediaGeneration = null
     terminalEventGeneration = null
+    pendingVideoRect = null
     pendingOpen?.error("NOT_INITIALIZED", "Player session ended before media could open")
     pendingOpen = null
     inFlightOpen?.error("NOT_INITIALIZED", "Player session ended before media could open")
@@ -249,6 +251,7 @@ class ExoPlayerPlugin :
       "selectSubtitleTrack" -> handleSelectSubtitleTrack(call, result)
       "addSubtitleTrack" -> handleAddSubtitleTrack(call, result)
       "setVisible" -> handleSetVisible(call, result)
+      "setVideoRect" -> handleSetVideoRect(call, result)
       "updateFrame" -> handleUpdateFrame(result)
       "setVideoFrameRate" -> handleSetVideoFrameRate(call, result)
       "clearVideoFrameRate" -> handleClearVideoFrameRate(result)
@@ -365,6 +368,7 @@ class ExoPlayerPlugin :
         // Seed from this device's persisted calibration, falling back to the Dart perf-tier proxy.
         core.seedAssVideoLatencyFrames(assVideoLatencyFrames)
         core.setVisible(false)
+        pendingVideoRect?.let { rect -> core.setVideoRect(rect[0], rect[1], rect[2], rect[3]) }
 
         Log.d(TAG, "Initialized: true")
         result.success(true)
@@ -1015,6 +1019,20 @@ class ExoPlayerPlugin :
     result.success(null)
   }
 
+  private fun handleSetVideoRect(call: MethodCall, result: MethodChannel.Result) {
+    val left = call.argument<Number>("left")?.toInt()
+    val top = call.argument<Number>("top")?.toInt()
+    val right = call.argument<Number>("right")?.toInt()
+    val bottom = call.argument<Number>("bottom")?.toInt()
+    if (left == null || top == null || right == null || bottom == null) {
+      result.error("INVALID_ARGS", "Missing video rect bounds", null)
+      return
+    }
+    pendingVideoRect = intArrayOf(left, top, right, bottom)
+    activeSurfaceCore?.setVideoRect(left, top, right, bottom)
+    result.success(null)
+  }
+
   private fun handleUpdateFrame(result: MethodChannel.Result) {
     activeSurfaceCore?.updateFrame()
     result.success(null)
@@ -1381,6 +1399,7 @@ class ExoPlayerPlugin :
     }
 
     core.setVisible(true)
+    pendingVideoRect?.let { rect -> core.setVideoRect(rect[0], rect[1], rect[2], rect[3]) }
 
     Thread {
       val peakDetection = core.getProperty("hdr-compute-peak")
