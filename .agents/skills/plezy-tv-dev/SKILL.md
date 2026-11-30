@@ -1,0 +1,75 @@
+---
+name: plezy-tv-dev
+description: >-
+  Run Plezy TV local verification (serial Flutter tests, Dart analyzer, slang/build_runner codegen,
+  Plezy CI guards), manage GitHub fork pushes, trigger Windows x64 and Firestick APK builds via
+  GitHub Actions, and rebase cleanly onto upstream edde746/plezy. Use whenever running tests,
+  formatting, codegen, checks, git pushes, or CI builds in this workspace.
+---
+
+# Plezy TV Development & Build Runbook
+
+Always execute Flutter, Dart, and `gh` commands through [env.sh](./scripts/env.sh) so all caches and config stay inside `.tooling/` and work cleanly in the sandbox.
+
+> **RAM Guardrail (1.9 GB VM):** Run every Dart/Flutter command **serially** — never launch `dart analyze`, `flutter test`, and `build_runner` in parallel.
+
+## 1. Targeted Tests (Fast, Low-RAM)
+Run one test command at a time with `--no-pub`:
+```bash
+.agents/skills/plezy-tv-dev/scripts/env.sh flutter test --no-pub -j 1 test/path/to_test.dart
+```
+
+## 2. Format & Static Analysis
+Format only non-generated Dart files you touched (120-col width from `analysis_options.yaml`), then analyze:
+```bash
+.agents/skills/plezy-tv-dev/scripts/env.sh dart format lib/path/file.dart test/path/file_test.dart
+.agents/skills/plezy-tv-dev/scripts/env.sh dart analyze lib/path/file.dart test/path/file_test.dart
+```
+
+## 3. Codegen (`slang` i18n, `json_serializable`, `freezed`, `drift`)
+Whenever `lib/i18n/en.i18n.json` or annotated models change:
+```bash
+# Translations only (fast):
+.agents/skills/plezy-tv-dev/scripts/env.sh dart run slang
+
+# Full codegen (build_runner + slang):
+.agents/skills/plezy-tv-dev/scripts/env.sh bash scripts/codegen.sh
+
+# Verify freshness & translation hygiene:
+.agents/skills/plezy-tv-dev/scripts/env.sh bash scripts/codegen.sh --check
+python3 scripts/checks/clean_translations.py --check --strict
+```
+
+## 4. Pre-Commit Plezy Quality Gates (Run Serially)
+Run these fast checks before committing a milestone:
+```bash
+python3 scripts/checks/check_hardcoded_strings.py
+python3 scripts/checks/check_user_facing_errors.py
+.agents/skills/plezy-tv-dev/scripts/env.sh dart run scripts/checks/check_icon_consistency.dart
+.agents/skills/plezy-tv-dev/scripts/env.sh bash scripts/ci_guard_checks.sh
+```
+
+## 5. GitHub Fork, Push & CI Builds (Windows x64 + Firestick APK)
+Once `gh` is authenticated inside `.tooling/gh-config`:
+```bash
+# Check auth & fork status:
+.agents/skills/plezy-tv-dev/scripts/env.sh gh auth status
+
+# Push current branch (auto-triggers .github/workflows/plezy-tv-builds.yml):
+.agents/skills/plezy-tv-dev/scripts/env.sh git push -u origin live-tv-revamp
+
+# Or manually trigger specific targets:
+.agents/skills/plezy-tv-dev/scripts/env.sh gh workflow run plezy-tv-builds.yml \
+  --ref live-tv-revamp -f build_windows=true -f build_android=true
+
+# Monitor latest build run and get artifact download URL:
+.agents/skills/plezy-tv-dev/scripts/env.sh gh run list --workflow=plezy-tv-builds.yml --limit 3
+.agents/skills/plezy-tv-dev/scripts/env.sh gh run view <run-id>
+```
+
+## 6. Syncing with Upstream `edde746/plezy`
+```bash
+git fetch upstream
+git checkout main && git merge --ff-only upstream/main
+git checkout live-tv-revamp && git rebase main
+```
