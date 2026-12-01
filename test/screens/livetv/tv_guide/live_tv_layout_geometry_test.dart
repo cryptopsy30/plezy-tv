@@ -388,6 +388,78 @@ void main() {
       },
     );
   });
+
+  testWidgets('TransparentEpgOverlay keeps partially scrolled current program title right of sticky channel column', (
+    tester,
+  ) async {
+    const logicalSize = Size(1280, 720);
+    tester.view.physicalSize = logicalSize;
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final now = DateTime.now();
+    // Anchor grid 2 hours before now so _scrollToNow() scrolls far past the
+    // start of a currently airing program that began 90 minutes ago.
+    final gridStart = now.subtract(const Duration(hours: 2));
+    final gridEnd = gridStart.add(const Duration(hours: 6));
+    final channel = LiveTvChannel(key: '10', number: '10.1', callSign: 'TVA', title: 'TVA');
+    final currentProgram = LiveTvProgram(
+      title: 'Currently Airing Long Show Title',
+      beginsAt: now.subtract(const Duration(minutes: 90)).millisecondsSinceEpoch ~/ 1000,
+      endsAt: now.add(const Duration(minutes: 30)).millisecondsSinceEpoch ~/ 1000,
+      channelIdentifier: '10',
+    );
+    final nextProgram = LiveTvProgram(
+      title: 'Upcoming Next Show',
+      beginsAt: now.add(const Duration(minutes: 30)).millisecondsSinceEpoch ~/ 1000,
+      endsAt: now.add(const Duration(minutes: 90)).millisecondsSinceEpoch ~/ 1000,
+      channelIdentifier: '10',
+    );
+
+    await tester.pumpWidget(
+      TranslationProvider(
+        child: MaterialApp(
+          home: Scaffold(
+            body: TransparentEpgOverlay(
+              channels: [channel],
+              programsForChannel: (_) => [currentProgram, nextProgram],
+              isFavorite: (_) => false,
+              playingChannel: channel,
+              gridStart: gridStart,
+              gridEnd: gridEnd,
+              isLoadingPrograms: false,
+              opacity: 0.78,
+              enableBlur: false,
+              onSelectChannel: (_) {},
+              onToggleFavorite: (_) {},
+              onOpenSideChannelList: () {},
+              onOpenPreviewGuide: () {},
+              onOpenQuickSettings: () {},
+              onExitLiveTv: () {},
+              onShiftTimeHours: (_) {},
+              onJumpToNow: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+
+    // Sticky channel column width is 210dp on wide screens; the partially scrolled
+    // program title inside the grid must start to the right of that column, not
+    // clipped behind the channel name.
+    final titleFinder = find.text('Currently Airing Long Show Title');
+    // The title appears once in the overlay header and once inside EpgGridView.
+    expect(titleFinder, findsAtLeastNWidgets(1));
+    final gridTitleRect = tester.getRect(titleFinder.last);
+    final channelNameRect = tester.getRect(find.text('TVA').last);
+    expect(gridTitleRect.left, greaterThanOrEqualTo(channelNameRect.right));
+    expect(gridTitleRect.left, greaterThanOrEqualTo(210.0));
+  });
 }
 
 class _ChildLifecycleProbe extends StatefulWidget {

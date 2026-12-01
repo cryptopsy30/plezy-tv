@@ -609,20 +609,27 @@ class _EpgGridViewState extends State<EpgGridView> {
     return SizedBox(
       height: _rowHeight,
       width: _totalGridWidth,
-      child: Stack(
-        children: [
-          for (var i = 0; i < programs.length; i++)
-            _buildProgramCell(
-              channel: channel,
-              program: programs[i],
-              rowIndex: rowIndex,
-              programIndex: i,
-              isFocusedCell: isFocusedRow && i == _focusedProgramIndex.clamp(0, programs.length - 1),
-              startEpoch: startEpoch,
-              endEpoch: endEpoch,
-              now: now,
-            ),
-        ],
+      child: ListenableBuilder(
+        listenable: _gridHScroll,
+        builder: (context, _) {
+          final scrollOffset = _gridHScroll.hasClients ? _gridHScroll.offset : 0.0;
+          return Stack(
+            children: [
+              for (var i = 0; i < programs.length; i++)
+                _buildProgramCell(
+                  channel: channel,
+                  program: programs[i],
+                  rowIndex: rowIndex,
+                  programIndex: i,
+                  isFocusedCell: isFocusedRow && i == _focusedProgramIndex.clamp(0, programs.length - 1),
+                  startEpoch: startEpoch,
+                  endEpoch: endEpoch,
+                  scrollOffset: scrollOffset,
+                  now: now,
+                ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -635,13 +642,28 @@ class _EpgGridViewState extends State<EpgGridView> {
     required bool isFocusedCell,
     required double startEpoch,
     required double endEpoch,
+    required double scrollOffset,
     required DateTime now,
   }) {
     final pStart = (program.beginsAt?.toDouble() ?? startEpoch).clamp(startEpoch, endEpoch);
-    final pEnd = (program.endsAt?.toDouble() ?? (pStart + 1800)).clamp(pStart + 60, endEpoch);
+    final pEnd = (program.endsAt?.toDouble() ?? (pStart + 1800)).clamp(pStart, endEpoch);
     final left = ((pStart - startEpoch) / 60.0) * _pixelsPerMinute;
-    final width = math.max(48.0, ((pEnd - pStart) / 60.0) * _pixelsPerMinute);
+    final width = math.max(6.0, ((pEnd - pStart) / 60.0) * _pixelsPerMinute);
     final progress = programProgress(program, now: now);
+
+    // Shift cell contents right by the portion of the cell scrolled behind the
+    // sticky channel column so currently airing programs keep their title and
+    // progress bar squeezed cleanly inside whatever remains of the timebar.
+    final borderH = isFocusedCell ? 4.0 : 1.0;
+    final innerWidth = math.max(0.0, width - 1.0 - borderH);
+    final basePadH = innerWidth >= 32.0 ? 10.0 : math.min(4.0, innerWidth / 2.0);
+    final maxStickyShift = math.max(0.0, innerWidth - basePadH * 2.0 - 12.0);
+    final stickyShift = math.max(0.0, scrollOffset - left).clamp(0.0, maxStickyShift);
+    final leftPad = basePadH + stickyShift;
+    final contentWidth = math.max(0.0, innerWidth - leftPad - basePadH);
+    final showContent = contentWidth >= 12.0;
+    final showBadges = contentWidth >= 48.0;
+    final showBadgeLabels = contentWidth >= 140.0;
 
     final bg = isFocusedCell
         ? LiveTvGuidePalette.cellFocused.withValues(alpha: widget.transparentCells ? 0.88 : 1.0)
@@ -694,7 +716,7 @@ class _EpgGridViewState extends State<EpgGridView> {
               },
         child: Container(
           margin: const EdgeInsets.only(right: 1, bottom: 1),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          padding: EdgeInsets.fromLTRB(leftPad, 6, basePadH, 6),
           decoration: BoxDecoration(
             color: bg,
             border: isFocusedCell
@@ -704,62 +726,67 @@ class _EpgGridViewState extends State<EpgGridView> {
                     bottom: BorderSide(color: LiveTvGuidePalette.borderSubtle),
                   ),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      program.displayTitle,
-                      style: TextStyle(
-                        color: LiveTvGuidePalette.textPrimary,
-                        fontSize: widget.rowDensity.titleFontSize,
-                        fontWeight: isFocusedCell || progress != null ? FontWeight.w700 : FontWeight.w500,
+          child: showContent
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            program.displayTitle,
+                            style: TextStyle(
+                              color: LiveTvGuidePalette.textPrimary,
+                              fontSize: widget.rowDensity.titleFontSize,
+                              fontWeight: isFocusedCell || progress != null ? FontWeight.w700 : FontWeight.w500,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (showBadges && isRecording) ...[
+                          const SizedBox(width: 4),
+                          _ProgramCellBadge(
+                            icon: isSeriesRule ? Symbols.video_library_rounded : Symbols.fiber_manual_record_rounded,
+                            label: showBadgeLabels ? t.liveTvGuide.recordingScheduledBadge : null,
+                            color: LiveTvGuidePalette.liveRed,
+                          ),
+                        ],
+                        if (showBadges && isReminded) ...[
+                          const SizedBox(width: 4),
+                          _ProgramCellBadge(
+                            icon: Symbols.notifications_active_rounded,
+                            label: showBadgeLabels ? t.liveTvGuide.reminderBadge : null,
+                            color: const Color(0xFFF59E0B),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    if (progress != null)
+                      ClipRRect(
+                        borderRadius: const BorderRadius.all(Radius.circular(2)),
+                        child: LinearProgressIndicator(
+                          value: progress,
+                          minHeight: 3,
+                          backgroundColor: const Color(0x33FFFFFF),
+                          color: widget.accentColor,
+                        ),
+                      )
+                    else
+                      Text(
+                        formatProgramTimeRange(program),
+                        style: TextStyle(
+                          color: LiveTvGuidePalette.textMuted,
+                          fontSize: widget.rowDensity.subtitleFontSize,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  if (isRecording) ...[
-                    const SizedBox(width: 4),
-                    _ProgramCellBadge(
-                      icon: isSeriesRule ? Symbols.video_library_rounded : Symbols.fiber_manual_record_rounded,
-                      label: width >= 140 ? t.liveTvGuide.recordingScheduledBadge : null,
-                      color: LiveTvGuidePalette.liveRed,
-                    ),
                   ],
-                  if (isReminded) ...[
-                    const SizedBox(width: 4),
-                    _ProgramCellBadge(
-                      icon: Symbols.notifications_active_rounded,
-                      label: width >= 140 ? t.liveTvGuide.reminderBadge : null,
-                      color: const Color(0xFFF59E0B),
-                    ),
-                  ],
-                ],
-              ),
-              const SizedBox(height: 4),
-              if (progress != null)
-                ClipRRect(
-                  borderRadius: const BorderRadius.all(Radius.circular(2)),
-                  child: LinearProgressIndicator(
-                    value: progress,
-                    minHeight: 3,
-                    backgroundColor: const Color(0x33FFFFFF),
-                    color: widget.accentColor,
-                  ),
                 )
-              else
-                Text(
-                  formatProgramTimeRange(program),
-                  style: TextStyle(color: LiveTvGuidePalette.textMuted, fontSize: widget.rowDensity.subtitleFontSize),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-            ],
-          ),
+              : const SizedBox.shrink(),
         ),
       ),
     );
