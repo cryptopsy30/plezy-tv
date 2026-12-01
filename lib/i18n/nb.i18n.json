@@ -149,6 +149,11 @@
     "currentVersion": "Gjeldende: ${version}",
     "skipVersion": "Hopp over denne versjonen",
     "viewRelease": "Vis utgivelse",
+    "downloadAndInstall": "",
+    "downloading": "",
+    "installing": "",
+    "downloadFailed": "",
+    "allowUnknownSources": "",
     "latestVersion": "Du har den nyeste versjonen",
     "checkFailed": "Kunne ikke se etter oppdateringer"
   },

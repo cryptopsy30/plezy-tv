@@ -149,6 +149,11 @@
     "currentVersion": "Bieżąca: ${version}",
     "skipVersion": "Pomiń tę wersję",
     "viewRelease": "Zobacz wydanie",
+    "downloadAndInstall": "",
+    "downloading": "",
+    "installing": "",
+    "downloadFailed": "",
+    "allowUnknownSources": "",
     "latestVersion": "Masz najnowszą wersję",
     "checkFailed": "Nie udało się sprawdzić aktualizacji"
   },

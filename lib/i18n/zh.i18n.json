@@ -149,6 +149,11 @@
     "currentVersion": "当前版本：${version}",
     "skipVersion": "跳过此版本",
     "viewRelease": "查看发布详情",
+    "downloadAndInstall": "",
+    "downloading": "",
+    "installing": "",
+    "downloadFailed": "",
+    "allowUnknownSources": "",
     "latestVersion": "当前已是最新版本",
     "checkFailed": "无法检查更新"
   },

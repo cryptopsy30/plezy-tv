@@ -149,6 +149,11 @@
     "currentVersion": "Nuvarande: ${version}",
     "skipVersion": "Hoppa över denna version",
     "viewRelease": "Visa versionsinformation",
+    "downloadAndInstall": "",
+    "downloading": "",
+    "installing": "",
+    "downloadFailed": "",
+    "allowUnknownSources": "",
     "latestVersion": "Du har den senaste versionen",
     "checkFailed": "Det gick inte att söka efter uppdateringar"
   },

@@ -149,6 +149,11 @@
     "currentVersion": "Текуща: ${version}",
     "skipVersion": "Пропусни тази версия",
     "viewRelease": "Виж версията",
+    "downloadAndInstall": "",
+    "downloading": "",
+    "installing": "",
+    "downloadFailed": "",
+    "allowUnknownSources": "",
     "latestVersion": "Използвате най-новата версия",
     "checkFailed": "Неуспешна проверка за актуализации"
   },

@@ -149,6 +149,11 @@
     "currentVersion": "Текущая: ${version}",
     "skipVersion": "Пропустить эту версию",
     "viewRelease": "Посмотреть релиз",
+    "downloadAndInstall": "",
+    "downloading": "",
+    "installing": "",
+    "downloadFailed": "",
+    "allowUnknownSources": "",
     "latestVersion": "У вас последняя версия",
     "checkFailed": "Не удалось проверить обновления"
   },

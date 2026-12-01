@@ -57,6 +57,7 @@ class QuickSettingsDrawer extends StatefulWidget {
   final VoidCallback? onOpenRecordings;
   final VoidCallback onOpenPreviewGuide;
   final VoidCallback onReloadGuide;
+  final VoidCallback? onCheckForUpdates;
   final VoidCallback onExitLiveTv;
   final VoidCallback onClose;
 
@@ -105,6 +106,7 @@ class QuickSettingsDrawer extends StatefulWidget {
     this.onOpenRecordings,
     required this.onOpenPreviewGuide,
     required this.onReloadGuide,
+    this.onCheckForUpdates,
     required this.onExitLiveTv,
     required this.onClose,
   });
@@ -375,6 +377,12 @@ class _QuickSettingsDrawerState extends State<QuickSettingsDrawer> {
         onActivate: widget.onOpenPreviewGuide,
       ),
       _SettingsEntry(icon: Symbols.refresh_rounded, title: t.liveTv.reloadGuide, onActivate: widget.onReloadGuide),
+      if (widget.onCheckForUpdates != null)
+        _SettingsEntry(
+          icon: Symbols.system_update_rounded,
+          title: t.settings.checkForUpdates,
+          onActivate: widget.onCheckForUpdates!,
+        ),
       _SettingsEntry(
         icon: Symbols.exit_to_app_rounded,
         title: t.liveTvGuide.exitLiveTv,

@@ -149,6 +149,11 @@
     "currentVersion": "Mevcut: ${version}",
     "skipVersion": "Bu Sürümü Atla",
     "viewRelease": "Sürümü Görüntüle",
+    "downloadAndInstall": "",
+    "downloading": "",
+    "installing": "",
+    "downloadFailed": "",
+    "allowUnknownSources": "",
     "latestVersion": "En son sürümü kullanıyorsunuz",
     "checkFailed": "Güncellemeler kontrol edilemedi"
   },

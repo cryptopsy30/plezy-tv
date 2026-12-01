@@ -149,6 +149,11 @@
     "currentVersion": "Ағымдағы: ${version}",
     "skipVersion": "Бұл нұсқаны өткізіп жіберу",
     "viewRelease": "Релизді көру",
+    "downloadAndInstall": "",
+    "downloading": "",
+    "installing": "",
+    "downloadFailed": "",
+    "allowUnknownSources": "",
     "latestVersion": "Сізде ең соңғы нұсқа орнатылған",
     "checkFailed": "Жаңартуларды тексеру мүмкін болмады"
   },

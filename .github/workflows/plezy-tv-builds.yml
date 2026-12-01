@@ -57,8 +57,11 @@ jobs:
             lib/models/livetv_program.dart \
             lib/models/livetv_guide \
             lib/services/livetv \
+            lib/services/update_service.dart \
+            lib/utils/update_dialog.dart \
             lib/screens/livetv/tv_guide \
             test/screens/livetv/tv_guide \
+            test/services/update_service_test.dart \
             test/mpv/player_android_video_rect_test.dart
 
       - name: Run Dart analyzer on Live TV & video rect modules
@@ -67,15 +70,19 @@ jobs:
             lib/models/livetv_program.dart \
             lib/models/livetv_guide \
             lib/services/livetv \
+            lib/services/update_service.dart \
+            lib/utils/update_dialog.dart \
             lib/screens/livetv/tv_guide \
             lib/navigation/profile_session_screen.dart \
             test/screens/livetv/tv_guide \
+            test/services/update_service_test.dart \
             test/mpv/player_android_video_rect_test.dart
 
       - name: Run Live TV widget, multi-viewport geometry & video rect tests
         run: |
           flutter test --no-pub \
             test/screens/livetv/tv_guide \
+            test/services/update_service_test.dart \
             test/mpv/player_android_video_rect_test.dart
 
       - name: Run Plezy quality & security guards
@@ -130,7 +137,7 @@ jobs:
 
       - name: Build Windows x64 Release
         shell: pwsh
-        run: flutter build windows --release --dart-define=GIT_COMMIT=${{ github.sha }}
+        run: flutter build windows --release --dart-define=GIT_COMMIT=${{ github.sha }} --dart-define=ENABLE_UPDATE_CHECK=true
 
       - name: Package portable Windows zip
         shell: pwsh
@@ -230,7 +237,9 @@ jobs:
           fi
 
       - name: Build Firestick / Android APKs
-        run: flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64 --dart-define=GIT_COMMIT=${{ github.sha }}
+        run: |
+          flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64 --dart-define=GIT_COMMIT=${{ github.sha }} --dart-define=ENABLE_UPDATE_CHECK=true
+          flutter build apk --release --target-platform android-arm,android-arm64 --dart-define=GIT_COMMIT=${{ github.sha }} --dart-define=ENABLE_UPDATE_CHECK=true
 
       - name: Upload Firestick / Android APK artifacts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
@@ -239,6 +248,7 @@ jobs:
           path: |
             build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
             build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+            build/app/outputs/flutter-apk/app-release.apk
           retention-days: 14
 
   publish-dev-release:
@@ -266,6 +276,9 @@ jobs:
           if [[ -f dist/PlezyTV-Firestick-Android-APKs/app-armeabi-v7a-release.apk ]]; then
             cp dist/PlezyTV-Firestick-Android-APKs/app-armeabi-v7a-release.apk release-assets/PlezyTV-armeabi-v7a.apk
           fi
+          if [[ -f dist/PlezyTV-Firestick-Android-APKs/app-release.apk ]]; then
+            cp dist/PlezyTV-Firestick-Android-APKs/app-release.apk release-assets/PlezyTV-universal.apk
+          fi
           ls -lh release-assets
 
       - name: Update dev-latest pre-release
@@ -281,8 +294,9 @@ jobs:
           Rolling development build from branch \`${GITHUB_REF_NAME}\` at commit \`${SHORT_SHA}\`.
 
           - **Windows x64**: \`PlezyTV-Windows-x64.zip\` (extract and run \`plezy.exe\`)
-          - **Android Phone / Tablet & Firestick 4K Max / Cube (64-bit)**: \`PlezyTV-arm64-v8a.apk\`
-          - **Firestick / older Android (32-bit)**: \`PlezyTV-armeabi-v7a.apk\`
+          - **Universal Firestick / Android (all devices — best for Downloader short code)**: \`PlezyTV-universal.apk\`
+          - **Android Phone / Tablet & Firestick 4K Max Gen 2 / Cube (64-bit)**: \`PlezyTV-arm64-v8a.apk\`
+          - **Firestick Lite / 4K / 4K Max Gen 1 & older Android (32-bit)**: \`PlezyTV-armeabi-v7a.apk\`
 
           Workflow run: https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
           EOF

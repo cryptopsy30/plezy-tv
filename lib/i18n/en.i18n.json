@@ -149,6 +149,11 @@
     "currentVersion": "Current: ${version}",
     "skipVersion": "Skip This Version",
     "viewRelease": "View Release",
+    "downloadAndInstall": "Download & Install",
+    "downloading": "Downloading update...",
+    "installing": "Opening installer...",
+    "downloadFailed": "Failed to download update",
+    "allowUnknownSources": "Allow Plezy TV to install updates in Android settings, then try again.",
     "latestVersion": "You are on the latest version",
     "checkFailed": "Failed to check for updates"
   },

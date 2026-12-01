@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/foundation.dart';
 import 'package:auto_updater/auto_updater.dart';
 import 'package:plezy/utils/app_logger.dart';
@@ -15,8 +13,10 @@ import 'base_shared_preferences_service.dart';
 /// via auto_updater for native update dialogs and in-app installs.
 /// On all other platforms: falls back to GitHub API check + browser link dialog.
 class UpdateService {
-  static const String _githubRepo = 'edde746/plezy';
+  static const String _githubRepo = 'cryptopsy30/plezy-tv';
   static const String _feedUrl = 'https://cdn.jsdelivr.net/gh/edde746/plezy@appcast/appcast.xml';
+  static const String _devReleaseTag = 'dev-latest';
+  static const String _compiledGitCommit = String.fromEnvironment('GIT_COMMIT');
 
   static const String _keySkippedVersion = 'update_skipped_version';
   static const String _keyLastCheckTime = 'update_last_check_time';
@@ -38,14 +38,10 @@ class UpdateService {
   /// no dead affordance ships.
   static bool get isUpdateCheckAvailable => isUpdateCheckEnabled && !PlatformDetector.isPackagedInstall();
 
-  /// Whether the native auto_updater (Sparkle/WinSparkle) should be used.
-  /// True on macOS (non-Homebrew) and installed Windows (has uninstaller).
-  static bool get useNativeUpdater {
-    if (!isUpdateCheckAvailable) return false;
-    if (Platform.isMacOS) return !_isHomebrewInstall();
-    if (Platform.isWindows) return _isInstalledApp() && !_isWingetInstall();
-    return false;
-  }
+  /// Plezy TV distributes portable Windows zips and signed Android/Firestick
+  /// APKs via GitHub Releases rather than upstream's Sparkle/WinSparkle feed,
+  /// so always route through the in-app GitHub release checker & APK updater.
+  static bool get useNativeUpdater => false;
 
   /// Initialize the native auto_updater (Sparkle/WinSparkle).
   /// Call once at startup if [useNativeUpdater] is true.
@@ -72,27 +68,6 @@ class UpdateService {
     } catch (error, stackTrace) {
       appLogger.e('Native update check failed', error: error, stackTrace: stackTrace);
     }
-  }
-
-  /// Check if the macOS app was installed via Homebrew.
-  /// Homebrew casks live under /opt/homebrew/Caskroom/ or /usr/local/Caskroom/.
-  static bool _isHomebrewInstall() {
-    final execPath = Platform.resolvedExecutable;
-    return execPath.contains('/Caskroom/') || execPath.contains('/homebrew/');
-  }
-
-  /// Check if the Windows app was installed via winget.
-  /// The Inno Setup installer writes a .winget marker file when invoked with /WINGET=1.
-  static bool _isWingetInstall() {
-    final exeDir = File(Platform.resolvedExecutable).parent.path;
-    return File('$exeDir\\.winget').existsSync();
-  }
-
-  /// Check if the Windows app is an installed copy (not portable).
-  /// The Inno Setup installer places unins000.exe next to the executable.
-  static bool _isInstalledApp() {
-    final exeDir = File(Platform.resolvedExecutable).parent.path;
-    return File('$exeDir\\unins000.exe').existsSync();
   }
 
   static Future<void> skipVersion(String version) async {
@@ -135,6 +110,7 @@ class UpdateService {
     MediaServerHttpClient? client,
     bool forceEnabled = false,
     bool throwOnFailure = false,
+    String? currentCommitOverride,
   }) async {
     if (!forceEnabled && !isUpdateCheckAvailable) {
       return null;
@@ -154,38 +130,58 @@ class UpdateService {
         await _updateLastCheckTime();
       }
 
-      final response = await (client ?? httpClient).get(
+      final http = client ?? httpClient;
+      final localCommit = (currentCommitOverride ?? _compiledGitCommit).trim();
+
+      final latestResponse = await http.get(
         'https://api.github.com/repos/$_githubRepo/releases/latest',
         headers: {'Accept': 'application/vnd.github+json'},
       );
 
-      if (response.statusCode != 200) {
-        throw StateError('Release check returned HTTP ${response.statusCode}');
-      }
-      final data = response.data;
-      final latestVersion = data['tag_name'] as String;
+      if (latestResponse.statusCode == 200) {
+        final data = latestResponse.data;
+        final latestVersion = data['tag_name'] as String;
+        final cleanVersion = latestVersion.startsWith('v') ? latestVersion.substring(1) : latestVersion;
 
-      // Remove 'v' prefix if present
-      final cleanVersion = latestVersion.startsWith('v') ? latestVersion.substring(1) : latestVersion;
-
-      final hasUpdate = _isNewerVersion(cleanVersion, currentVersion);
-
-      if (hasUpdate) {
-        // Check if this version was skipped
-        final skippedVersion = await getSkippedVersion();
-        if (skippedVersion == cleanVersion) {
-          return null;
+        if (_isNewerVersion(cleanVersion, currentVersion)) {
+          final skippedVersion = await getSkippedVersion();
+          if (skippedVersion == cleanVersion) return null;
+          return _buildUpdatePayload(
+            data: data as Map<String, dynamic>,
+            currentVersion: currentVersion,
+            latestVersion: cleanVersion,
+          );
         }
+      } else if (latestResponse.statusCode != 404) {
+        throw StateError('Release check returned HTTP ${latestResponse.statusCode}');
+      }
 
-        return {
-          'hasUpdate': true,
-          'currentVersion': currentVersion,
-          'latestVersion': cleanVersion,
-          'releaseUrl': data['html_url'] as String,
-          'releaseName': data['name'] as String? ?? 'Version $cleanVersion',
-          'releaseNotes': data['body'] as String? ?? '',
-          'publishedAt': data['published_at'] as String,
-        };
+      // Rolling `dev-latest` fallback: when running a CI build stamped with
+      // `GIT_COMMIT` and no newer stable tag exists yet, compare against the
+      // `dev-latest` pre-release commit SHA so family devices stay up to date.
+      if (localCommit.isNotEmpty) {
+        final devResponse = await http.get(
+          'https://api.github.com/repos/$_githubRepo/releases/tags/$_devReleaseTag',
+          headers: {'Accept': 'application/vnd.github+json'},
+        );
+        if (devResponse.statusCode == 200) {
+          final data = devResponse.data as Map<String, dynamic>;
+          final remoteCommit = (data['target_commitish'] as String?)?.trim() ?? '';
+          if (remoteCommit.isNotEmpty && !_isSameCommit(localCommit, remoteCommit)) {
+            final remoteShort = _shortCommit(remoteCommit);
+            final localShort = _shortCommit(localCommit);
+            final versionLabel = 'dev-$remoteShort';
+            final skippedVersion = await getSkippedVersion();
+            if (skippedVersion == versionLabel) return null;
+            return _buildUpdatePayload(
+              data: data,
+              currentVersion: '$currentVersion ($localShort)',
+              latestVersion: versionLabel,
+            );
+          }
+        } else if (latestResponse.statusCode == 404 && devResponse.statusCode != 404) {
+          throw StateError('Dev release check returned HTTP ${devResponse.statusCode}');
+        }
       }
     } catch (error, stackTrace) {
       appLogger.e('Failed to check for updates', error: error, stackTrace: stackTrace);
@@ -195,17 +191,55 @@ class UpdateService {
     return null;
   }
 
+  static Map<String, dynamic> _buildUpdatePayload({
+    required Map<String, dynamic> data,
+    required String currentVersion,
+    required String latestVersion,
+  }) {
+    final rawAssets = data['assets'];
+    final assets = <Map<String, dynamic>>[
+      if (rawAssets is List)
+        for (final entry in rawAssets)
+          if (entry is Map && entry['name'] is String && entry['browser_download_url'] is String)
+            {
+              'name': entry['name'] as String,
+              'downloadUrl': entry['browser_download_url'] as String,
+              if (entry['size'] is int) 'size': entry['size'] as int,
+            },
+    ];
+    return {
+      'hasUpdate': true,
+      'currentVersion': currentVersion,
+      'latestVersion': latestVersion,
+      'releaseUrl': data['html_url'] as String,
+      'releaseName': data['name'] as String? ?? 'Version $latestVersion',
+      'releaseNotes': data['body'] as String? ?? '',
+      'publishedAt': data['published_at'] as String? ?? '',
+      'assets': assets,
+    };
+  }
+
+  static String _shortCommit(String commit) => commit.length > 9 ? commit.substring(0, 9) : commit;
+
+  static bool _isSameCommit(String a, String b) {
+    final left = a.toLowerCase();
+    final right = b.toLowerCase();
+    return left == right || left.startsWith(right) || right.startsWith(left);
+  }
+
   @visibleForTesting
   static Future<Map<String, dynamic>?> debugPerformUpdateCheck({
     required bool respectCooldown,
     required MediaServerHttpClient client,
     bool throwOnFailure = false,
+    String? currentCommitOverride,
   }) {
     return _performUpdateCheck(
       respectCooldown: respectCooldown,
       client: client,
       forceEnabled: true,
       throwOnFailure: throwOnFailure,
+      currentCommitOverride: currentCommitOverride,
     );
   }
 

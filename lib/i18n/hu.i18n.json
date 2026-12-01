@@ -149,6 +149,11 @@
     "currentVersion": "Jelenlegi: ${version}",
     "skipVersion": "Verzió kihagyása",
     "viewRelease": "Kiadási megjegyzések",
+    "downloadAndInstall": "",
+    "downloading": "",
+    "installing": "",
+    "downloadFailed": "",
+    "allowUnknownSources": "",
     "latestVersion": "A legújabb verziót használod",
     "checkFailed": "Nem sikerült az újabb frissítések ellenőrzése"
   },

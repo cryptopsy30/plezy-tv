@@ -149,6 +149,11 @@
     "currentVersion": "現在: ${version}",
     "skipVersion": "このバージョンをスキップ",
     "viewRelease": "リリースを表示",
+    "downloadAndInstall": "",
+    "downloading": "",
+    "installing": "",
+    "downloadFailed": "",
+    "allowUnknownSources": "",
     "latestVersion": "最新バージョンです",
     "checkFailed": "アップデートの確認に失敗しました"
   },

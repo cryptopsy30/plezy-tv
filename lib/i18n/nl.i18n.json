@@ -149,6 +149,11 @@
     "currentVersion": "Huidig: ${version}",
     "skipVersion": "Deze versie overslaan",
     "viewRelease": "Bekijk release",
+    "downloadAndInstall": "",
+    "downloading": "",
+    "installing": "",
+    "downloadFailed": "",
+    "allowUnknownSources": "",
     "latestVersion": "Je hebt de nieuwste versie",
     "checkFailed": "Kon niet controleren op updates"
   },

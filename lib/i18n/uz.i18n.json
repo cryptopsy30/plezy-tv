@@ -149,6 +149,11 @@
     "currentVersion": "Joriy: ${version}",
     "skipVersion": "Ushbu versiyani oʻtkazib yuborish",
     "viewRelease": "Tafsilotlarni koʻrish",
+    "downloadAndInstall": "",
+    "downloading": "",
+    "installing": "",
+    "downloadFailed": "",
+    "allowUnknownSources": "",
     "latestVersion": "Sizda eng soʻnggi versiya oʻrnatilgan",
     "checkFailed": "Yangilanishlarni tekshirish imkoni boʻlmadi"
   },

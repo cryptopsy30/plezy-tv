@@ -149,6 +149,11 @@
     "currentVersion": "Cari: ${version}",
     "skipVersion": "Bu versiyanı ötür",
     "viewRelease": "Buraxılışa bax",
+    "downloadAndInstall": "",
+    "downloading": "",
+    "installing": "",
+    "downloadFailed": "",
+    "allowUnknownSources": "",
     "latestVersion": "Siz ən son versiyadasınız",
     "checkFailed": "Yenilənmələr yoxlanıla bilmədi"
   },

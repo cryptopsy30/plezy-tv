@@ -22,8 +22,10 @@ import '../../../services/livetv/live_tv_reminder_service.dart';
 import '../../../services/livetv/live_tv_remote_mapper.dart';
 import '../../../services/settings_service.dart';
 import '../../../services/sleep_timer_service.dart';
+import '../../../services/update_service.dart';
 import '../../../utils/platform_detector.dart';
 import '../../../utils/snackbar_helper.dart';
+import '../../../utils/update_dialog.dart';
 import '../../../widgets/system_clock.dart';
 import '../../../widgets/video_controls/widgets/performance_overlay/performance_overlay.dart';
 import '../../../widgets/video_controls/widgets/sleep_timer_content.dart';
@@ -325,6 +327,26 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
       Navigator.of(context).pop(false);
     }
     LiveTvPipController.instance.enterPip(playerController: _player, guideController: _guide);
+  }
+
+  Future<void> _checkForUpdatesFromLiveTv() async {
+    try {
+      final updateInfo = await UpdateService.checkForUpdates();
+      if (!mounted) return;
+      if (updateInfo != null && updateInfo['hasUpdate'] == true) {
+        await showUpdateAvailableDialog(
+          context,
+          updateInfo,
+          title: t.settings.updateAvailable,
+          dismissLabel: t.common.close,
+          showSkipVersion: true,
+        );
+      } else {
+        showAppSnackBar(context, t.update.latestVersion);
+      }
+    } catch (_) {
+      if (mounted) showErrorSnackBar(context, t.update.checkFailed);
+    }
   }
 
   Future<void> _openSleepTimerDialog() async {
@@ -1025,6 +1047,9 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                       onReloadGuide: () {
                         if (multiServer != null) unawaited(_guide.loadAll(multiServer));
                       },
+                      onCheckForUpdates: UpdateService.isUpdateCheckAvailable
+                          ? () => unawaited(_checkForUpdatesFromLiveTv())
+                          : null,
                       onExitLiveTv: () => unawaited(_exitLiveTv()),
                       onClose: _guide.enterFullscreen,
                     ),

@@ -149,6 +149,11 @@
     "currentVersion": "현재 버전: ${version}",
     "skipVersion": "이 버전 건너뛰기",
     "viewRelease": "릴리스 정보 보기",
+    "downloadAndInstall": "",
+    "downloading": "",
+    "installing": "",
+    "downloadFailed": "",
+    "allowUnknownSources": "",
     "latestVersion": "최신 버전을 사용 중입니다",
     "checkFailed": "업데이트 확인 실패"
   },

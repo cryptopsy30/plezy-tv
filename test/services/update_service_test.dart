@@ -7,6 +7,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:plezy/utils/media_server_http_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plezy/services/base_shared_preferences_service.dart';
+import 'package:plezy/services/livetv/apk_update_installer.dart';
 import 'package:plezy/services/update_service.dart';
 
 import '../test_helpers/prefs.dart';
@@ -126,4 +127,91 @@ void main() {
       );
     });
   }
+
+  test('falls back to dev-latest commit SHA when no stable release exists and extracts assets', () async {
+    final client = MediaServerHttpClient(
+      client: MockClient((request) async {
+        if (request.url.path.endsWith('/releases/latest')) {
+          return http.Response('not found', 404);
+        }
+        if (request.url.path.endsWith('/releases/tags/dev-latest')) {
+          return http.Response(
+            jsonEncode({
+              'tag_name': 'dev-latest',
+              'target_commitish': 'abcdef1234567890abcdef1234567890abcdef12',
+              'html_url': 'https://github.com/cryptopsy30/plezy-tv/releases/tag/dev-latest',
+              'name': 'Plezy TV Dev Latest (abcdef123)',
+              'body': 'Rolling build',
+              'published_at': '2026-12-01T00:00:00Z',
+              'assets': [
+                {
+                  'name': 'PlezyTV-arm64-v8a.apk',
+                  'browser_download_url': 'https://example.com/PlezyTV-arm64-v8a.apk',
+                  'size': 42000000,
+                },
+                {
+                  'name': 'PlezyTV-armeabi-v7a.apk',
+                  'browser_download_url': 'https://example.com/PlezyTV-armeabi-v7a.apk',
+                  'size': 38000000,
+                },
+                {
+                  'name': 'PlezyTV-universal.apk',
+                  'browser_download_url': 'https://example.com/PlezyTV-universal.apk',
+                  'size': 64000000,
+                },
+                {
+                  'name': 'PlezyTV-Windows-x64.zip',
+                  'browser_download_url': 'https://example.com/PlezyTV-Windows-x64.zip',
+                  'size': 55000000,
+                },
+              ],
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        return http.Response('not found', 404);
+      }),
+    );
+    addTearDown(client.close);
+
+    final update = await UpdateService.debugPerformUpdateCheck(
+      respectCooldown: false,
+      client: client,
+      throwOnFailure: true,
+      currentCommitOverride: '1111111111111111111111111111111111111111',
+    );
+    expect(update, isNotNull);
+    expect(update!['hasUpdate'], isTrue);
+    expect(update['latestVersion'], 'dev-abcdef123');
+    expect(update['currentVersion'], '1.0.0 (111111111)');
+
+    final assets = ApkUpdateInstaller.parseAssets(update);
+    expect(
+      ApkUpdateInstaller.selectAndroidApk(assets, const ['arm64-v8a', 'armeabi-v7a'])?.name,
+      'PlezyTV-arm64-v8a.apk',
+    );
+    expect(ApkUpdateInstaller.selectAndroidApk(assets, const ['armeabi-v7a'])?.name, 'PlezyTV-armeabi-v7a.apk');
+    expect(ApkUpdateInstaller.selectAndroidApk(assets, const ['x86_64'])?.name, 'PlezyTV-universal.apk');
+    expect(ApkUpdateInstaller.selectWindowsAsset(assets)?.name, 'PlezyTV-Windows-x64.zip');
+
+    // Same commit reports up-to-date (null).
+    final sameCommit = await UpdateService.debugPerformUpdateCheck(
+      respectCooldown: false,
+      client: client,
+      throwOnFailure: true,
+      currentCommitOverride: 'abcdef1234567890abcdef1234567890abcdef12',
+    );
+    expect(sameCommit, isNull);
+
+    // Skipping the dev-<sha> version suppresses future prompts for that build.
+    await UpdateService.skipVersion('dev-abcdef123');
+    final skipped = await UpdateService.debugPerformUpdateCheck(
+      respectCooldown: false,
+      client: client,
+      throwOnFailure: true,
+      currentCommitOverride: '1111111111111111111111111111111111111111',
+    );
+    expect(skipped, isNull);
+  });
 }
