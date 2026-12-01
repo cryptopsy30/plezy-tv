@@ -11,6 +11,7 @@ import '../../../../providers/multi_server_provider.dart';
 import '../../../../services/device_performance.dart';
 import '../../../../services/livetv/live_tv_multiview_bridge.dart';
 import '../../../../services/plex_client.dart';
+import '../../../../services/settings_service.dart';
 import '../../../../utils/app_logger.dart';
 import '../../../../utils/live_tv_player_navigation.dart';
 import '../../../../utils/platform_detector.dart';
@@ -60,6 +61,9 @@ class LiveTvMultiviewController extends ChangeNotifier {
   LiveTvMultiviewLayout _layout = LiveTvMultiviewLayout.sideBySide;
   int _focusedPaneIndex = 0;
   int _nextPaneSequence = 0;
+  double _volume = 100.0;
+  double _lastNonZeroVolume = 100.0;
+  bool _isMuted = false;
   bool _isActive = false;
   bool _disposed = false;
 
@@ -78,6 +82,17 @@ class LiveTvMultiviewController extends ChangeNotifier {
   List<MultiviewPaneState> get panes => List<MultiviewPaneState>.unmodifiable(_panes);
   MultiviewPaneState? get focusedPane => _panes.isEmpty ? null : _panes[focusedPaneIndex];
   bool get canAddPane => _panes.length < maxPanes;
+
+  /// Effective gain ceiling for Multiview panes. Android ExoPlayer caps gain
+  /// at 100% (`0.0..1.0`), while desktop mpv honors Plezy's `maxVolume` boost.
+  double get maxVolume {
+    if (!PlatformDetector.isDesktopOS()) return 100.0;
+    final configured = SettingsService.instanceOrNull?.read(SettingsService.maxVolume) ?? 100;
+    return configured.clamp(100, 300).toDouble();
+  }
+
+  double get volume => _isMuted ? 0.0 : _volume;
+  bool get isMuted => _isMuted || _volume <= 0.0;
 
   /// Firestick / Android TV safeguard: show a soft warning dialog before
   /// opening a 3rd or 4th concurrent hardware stream; Windows unlocks all 4 directly.
@@ -109,10 +124,29 @@ class LiveTvMultiviewController extends ChangeNotifier {
   }
 
   /// Start Multiview with 2 initial channels (typically the active channel +
-  /// next channel in the current group).
-  Future<void> startMultiview({required List<LiveTvChannel> initialChannels, MultiServerProvider? multiServer}) async {
+  /// next channel in the current group), inheriting the user's current Live TV
+  /// volume and mute state so audio never jumps unexpectedly.
+  Future<void> startMultiview({
+    required List<LiveTvChannel> initialChannels,
+    MultiServerProvider? multiServer,
+    double? initialVolume,
+    bool? initialMuted,
+  }) async {
     if (_disposed) return;
     await stopAll();
+
+    final ceiling = maxVolume;
+    final saved = SettingsService.instanceOrNull?.read(SettingsService.volume);
+    final seed = (initialVolume ?? saved ?? 100.0).clamp(0.0, ceiling).toDouble();
+    if (seed > 0) {
+      _volume = seed;
+      _lastNonZeroVolume = seed;
+      _isMuted = initialMuted ?? false;
+    } else {
+      _volume = 0.0;
+      _lastNonZeroVolume = (saved != null && saved > 0 ? saved : 100.0).clamp(1.0, ceiling).toDouble();
+      _isMuted = true;
+    }
 
     _isActive = true;
     _layout = LiveTvMultiviewLayout.sideBySide;
@@ -293,12 +327,63 @@ class LiveTvMultiviewController extends ChangeNotifier {
     return 'mv${_panes.length + 1}';
   }
 
+  /// Set the Multiview output volume (`0..maxVolume`) for the focused pane and
+  /// optionally persist it to [SettingsService.volume] so exiting Multiview
+  /// keeps the chosen level.
+  Future<void> setVolume(double value, {bool persist = true}) async {
+    if (_disposed || !value.isFinite) return;
+    final clamped = value.clamp(0.0, maxVolume).toDouble();
+    if (clamped > 0) {
+      _volume = clamped;
+      _lastNonZeroVolume = clamped;
+      _isMuted = false;
+    } else {
+      _volume = 0.0;
+      _isMuted = true;
+    }
+    notifyListeners();
+    await _applyFocusAudio();
+    if (persist) {
+      final settings = SettingsService.instanceOrNull;
+      if (settings != null) {
+        try {
+          await settings.write(SettingsService.volume, clamped);
+        } catch (_) {}
+      }
+    }
+  }
+
+  /// Adjust the focused pane volume by [delta] (e.g. `±5.0` from keyboard or scroll wheel).
+  Future<void> adjustVolume(double delta) => setVolume(volume + delta, persist: true);
+
+  /// Toggle mute for the focused Multiview pane while remembering the last
+  /// non-zero volume level for unmuting.
+  Future<void> toggleMute() async {
+    if (_disposed) return;
+    if (isMuted) {
+      final restored = (_lastNonZeroVolume > 0 ? _lastNonZeroVolume : 100.0).clamp(1.0, maxVolume).toDouble();
+      _volume = restored;
+      _isMuted = false;
+    } else {
+      if (_volume > 0) _lastNonZeroVolume = _volume;
+      _isMuted = true;
+    }
+    notifyListeners();
+    await _applyFocusAudio();
+  }
+
   Future<void> _applyFocusAudio() async {
     if (_disposed || _panes.isEmpty) return;
     final focused = focusedPaneIndex;
+    final muted = isMuted;
+    final activeVolume = muted ? 0.0 : _volume;
     for (var i = 0; i < _panes.length; i++) {
       final isFocused = i == focused;
-      await _bridge.setPaneVolume(paneId: _panes[i].paneId, volume: isFocused ? 100.0 : 0.0, muted: !isFocused);
+      await _bridge.setPaneVolume(
+        paneId: _panes[i].paneId,
+        volume: isFocused ? activeVolume : 0.0,
+        muted: !isFocused || muted,
+      );
     }
   }
 

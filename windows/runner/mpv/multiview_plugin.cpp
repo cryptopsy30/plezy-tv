@@ -251,6 +251,7 @@ void MultiviewPlugin::HandleMethodCall(
     // Safe live defaults: muted initially until focus-follows-audio selects this pane.
     player->SetProperty("hwdec", "auto-safe");
     player->SetProperty("force-seekable", "no");
+    player->SetProperty("volume-max", "300");
     player->SetProperty("mute", "yes");
     player->SetVisible(false);
 

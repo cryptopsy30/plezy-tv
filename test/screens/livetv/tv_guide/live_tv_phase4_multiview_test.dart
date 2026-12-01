@@ -261,6 +261,49 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(ctrl.panes.map((p) => p.clientSlotId).toList(), ['mv1', 'mv3', 'mv2']);
     });
+
+    test('adjusts volume, toggles mute, preserves level across focus switches, and inherits initial volume', () async {
+      final bridge = _FakeMultiviewBridge();
+      final ctrl = LiveTvMultiviewController(
+        bridge: bridge,
+        sessionStarterOverride: (ch) async => _FakeMultiviewSession(ch.key),
+      );
+      addTearDown(ctrl.dispose);
+
+      final channels = [_ch('c1', '2.1', 'CBS'), _ch('c2', '4.1', 'NBC')];
+      await ctrl.startMultiview(initialChannels: channels, initialVolume: 65.0);
+      await Future<void>.delayed(Duration.zero);
+
+      final p0 = ctrl.panes[0].paneId;
+      final p1 = ctrl.panes[1].paneId;
+      expect(ctrl.volume, 65.0);
+      expect(ctrl.isMuted, isFalse);
+      expect(bridge.volumes[p0], (volume: 65.0, muted: false));
+      expect(bridge.volumes[p1], (volume: 0.0, muted: true));
+
+      // Adjusting volume updates only the focused pane.
+      await ctrl.adjustVolume(-15.0);
+      expect(ctrl.volume, 50.0);
+      expect(bridge.volumes[p0], (volume: 50.0, muted: false));
+      expect(bridge.volumes[p1], (volume: 0.0, muted: true));
+
+      // Switching focus carries the user's chosen volume (50%) to the newly focused pane.
+      await ctrl.focusPane(1);
+      expect(bridge.volumes[p0], (volume: 0.0, muted: true));
+      expect(bridge.volumes[p1], (volume: 50.0, muted: false));
+
+      // Toggling mute mutes all panes, then unmuting restores 50% on the focused pane.
+      await ctrl.toggleMute();
+      expect(ctrl.isMuted, isTrue);
+      expect(ctrl.volume, 0.0);
+      expect(bridge.volumes[p0], (volume: 0.0, muted: true));
+      expect(bridge.volumes[p1], (volume: 0.0, muted: true));
+
+      await ctrl.toggleMute();
+      expect(ctrl.isMuted, isFalse);
+      expect(ctrl.volume, 50.0);
+      expect(bridge.volumes[p1], (volume: 50.0, muted: false));
+    });
   });
 
   group('Plex Multiview client-identifier isolation', () {

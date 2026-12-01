@@ -273,12 +273,22 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
       }
     }
 
+    final initialVolume = _player.volumeController?.value;
+    final initialMuted = _player.isMuted;
+
     // Release the single-player native surface and Plex tuner cleanly BEFORE
     // spawning keyed multiview panes so surfaces never collide and tuners stay free.
     await _player.shutdown();
     if (!mounted || _exiting) return;
     _guide.enterMultiview();
-    unawaited(_multiview.startMultiview(initialChannels: initial, multiServer: multiServer));
+    unawaited(
+      _multiview.startMultiview(
+        initialChannels: initial,
+        multiServer: multiServer,
+        initialVolume: initialVolume,
+        initialMuted: initialMuted,
+      ),
+    );
   }
 
   Future<void> _exitMultiview({LiveTvChannel? expandChannel}) async {
