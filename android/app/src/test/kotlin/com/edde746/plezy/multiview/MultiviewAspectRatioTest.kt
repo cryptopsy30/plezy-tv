@@ -62,18 +62,18 @@ class MultiviewAspectRatioTest {
       paneContainer.layout(left, top, right, bottom)
     }
 
-    // 2-up side-by-side on 1920x1080 (each pane is 958x1034, taller than 16:9) -> letterboxed to 958x539.
+    // 2-up side-by-side on 1920x1080 (each pane is 958x1034, taller than 16:9) -> letterboxed to 958x538 (Media3 truncates 538.875).
     measureAndLayout(0, 0, 958, 1034)
     assertEquals(958, aspectContainer.measuredWidth)
-    assertEquals(539, aspectContainer.measuredHeight)
-    assertEquals(958, surfaceView.measuredWidth)
-    assertEquals(539, surfaceView.measuredHeight)
+    assertEquals((958f / videoAspect).toInt(), aspectContainer.measuredHeight)
+    assertEquals(aspectContainer.measuredWidth, surfaceView.measuredWidth)
+    assertEquals(aspectContainer.measuredHeight, surfaceView.measuredHeight)
 
     // Wide short pane (1200x400, wider than 16:9) -> pillarboxed to 711x400.
     measureAndLayout(0, 0, 1200, 400)
-    assertEquals(711, aspectContainer.measuredWidth)
+    assertEquals((400f * videoAspect).toInt(), aspectContainer.measuredWidth)
     assertEquals(400, aspectContainer.measuredHeight)
-    assertEquals(711, surfaceView.measuredWidth)
-    assertEquals(400, surfaceView.measuredHeight)
+    assertEquals(aspectContainer.measuredWidth, surfaceView.measuredWidth)
+    assertEquals(aspectContainer.measuredHeight, surfaceView.measuredHeight)
   }
 }
