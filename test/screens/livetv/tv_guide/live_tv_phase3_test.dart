@@ -15,6 +15,7 @@ import 'package:plezy/screens/livetv/tv_guide/controllers/live_tv_player_control
 import 'package:plezy/screens/livetv/tv_guide/overlays/bottom_info_bar.dart';
 import 'package:plezy/screens/livetv/tv_guide/overlays/program_action_sheet.dart';
 import 'package:plezy/screens/livetv/tv_guide/overlays/reminder_banner_overlay.dart';
+import 'package:plezy/screens/livetv/tv_guide/overlays/side_channel_drawer.dart';
 import 'package:plezy/services/livetv/live_tv_history_store.dart';
 import 'package:plezy/services/livetv/live_tv_reminder_service.dart';
 import 'package:plezy/services/settings_service.dart';
@@ -449,6 +450,92 @@ void main() {
       expect(find.text(t.liveTvGuide.autoSwitch), findsOneWidget);
       expect(find.text(t.liveTv.record), findsNothing);
       expect(find.text(t.liveTvGuide.switchNow), findsOneWidget);
+    });
+
+    testWidgets('SideChannelDrawer shows two-column vertical schedule with D-pad navigation', (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(1920, 1080);
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final nowEpoch = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      final ch1 = _sampleChannel(key: 'ch1', number: '4.1', name: 'NBC HD');
+      final ch2 = _sampleChannel(key: 'ch2', number: '7.1', name: 'ABC HD');
+      final endedProg = LiveTvProgram(title: 'Old Broadcast', beginsAt: nowEpoch - 7200, endsAt: nowEpoch - 3600);
+      final liveProg1 = LiveTvProgram(title: 'Evening News', beginsAt: nowEpoch - 600, endsAt: nowEpoch + 1200);
+      final nextProg1 = LiveTvProgram(title: 'Prime Drama', beginsAt: nowEpoch + 1200, endsAt: nowEpoch + 4800);
+      final liveProg2 = LiveTvProgram(title: 'Sports Center', beginsAt: nowEpoch - 300, endsAt: nowEpoch + 3300);
+
+      LiveTvChannel? tunedChannel;
+      LiveTvProgram? optionedProgram;
+      var closed = false;
+
+      await tester.pumpWidget(
+        TranslationProvider(
+          child: MaterialApp(
+            theme: ThemeData.dark(),
+            home: Scaffold(
+              backgroundColor: Colors.black,
+              body: SideChannelDrawer(
+                groups: const [
+                  LiveTvGuideGroup(id: 'all', label: 'All Channels', kind: LiveTvGuideGroupKind.all, channelCount: 2),
+                ],
+                selectedGroupId: 'all',
+                channels: [ch1, ch2],
+                playingChannel: ch1,
+                currentProgramFor: (ch) => ch.key == 'ch1' ? liveProg1 : liveProg2,
+                programsForChannel: (ch) => ch.key == 'ch1' ? [endedProg, liveProg1, nextProg1] : [liveProg2],
+                isFavorite: (_) => false,
+                opacity: 0.8,
+                enableBlur: false,
+                use24HourClock: true,
+                onSelectGroup: (_) {},
+                onSelectChannel: (ch) => tunedChannel = ch,
+                onProgramOptions: (_, p) => optionedProgram = p,
+                onClose: () => closed = true,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      // Ended past programs are filtered out; current & upcoming programs appear in the schedule column.
+      expect(find.text('Old Broadcast'), findsNothing);
+      expect(find.text('Prime Drama'), findsOneWidget);
+
+      // Right moves focus into the vertical schedule, Down focuses the upcoming program, Enter opens program options.
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(optionedProgram?.title, 'Prime Drama');
+
+      // Up returns to live program; Enter tunes the channel immediately.
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(tunedChannel?.key, 'ch1');
+
+      // Left returns to Channels; Down switches preview schedule to ch2; Right -> Right closes drawer.
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      expect(find.text('Prime Drama'), findsNothing);
+      expect(find.text('Sports Center'), findsAtLeastNWidgets(2));
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      expect(closed, isTrue);
     });
   });
 }
