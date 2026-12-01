@@ -77,13 +77,12 @@ internal class ApkUpdateChannel(private val activity: Activity) : MethodChannel.
     }
   }
 
-  internal fun buildInstallIntent(file: File): Intent {
-    val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", file)
-    return Intent(Intent.ACTION_VIEW).apply {
-      setDataAndType(uri, APK_MIME_TYPE)
-      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
+  internal fun fileProviderAuthority(): String = "${activity.packageName}.fileprovider"
+
+  internal fun buildInstallIntent(uri: Uri): Intent = Intent(Intent.ACTION_VIEW).apply {
+    setDataAndType(uri, APK_MIME_TYPE)
+    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
   }
 
   private fun handleInstallApk(path: String, result: MethodChannel.Result) {
@@ -93,7 +92,8 @@ internal class ApkUpdateChannel(private val activity: Activity) : MethodChannel.
       return
     }
     try {
-      activity.startActivity(buildInstallIntent(file))
+      val uri = FileProvider.getUriForFile(activity, fileProviderAuthority(), file)
+      activity.startActivity(buildInstallIntent(uri))
       result.success(true)
     } catch (t: Throwable) {
       Log.e(TAG, "Failed to launch APK installer", t)
