@@ -11,6 +11,7 @@ import '../../../../widgets/app_icon.dart';
 import '../../../../widgets/clickable_cursor.dart';
 import '../../../../widgets/system_clock.dart';
 import '../widgets/channel_logo_badge.dart';
+import '../widgets/channel_sort_label.dart';
 import '../widgets/epg_grid_view.dart';
 
 /// Full-screen translucent EPG floated directly over the full-screen live video.
@@ -32,12 +33,14 @@ class TransparentEpgOverlay extends StatefulWidget {
   final bool showChannelNumbers;
   final bool showChannelLogos;
   final bool? use24HourClock;
+  final LiveTvChannelSortOrder channelSortOrder;
   final ValueChanged<LiveTvChannel> onSelectChannel;
   final ValueChanged<LiveTvChannel> onToggleFavorite;
   final VoidCallback onOpenSideChannelList;
   final VoidCallback onOpenPreviewGuide;
   final VoidCallback onOpenQuickSettings;
   final VoidCallback? onOpenSearch;
+  final VoidCallback? onCycleChannelSort;
   final VoidCallback? onEnterPip;
   final bool Function(LiveTvChannel channel, LiveTvProgram program)? hasReminder;
   final void Function(LiveTvChannel channel, LiveTvProgram program)? onProgramOptions;
@@ -61,12 +64,14 @@ class TransparentEpgOverlay extends StatefulWidget {
     this.showChannelNumbers = true,
     this.showChannelLogos = true,
     this.use24HourClock,
+    this.channelSortOrder = LiveTvChannelSortOrder.custom,
     required this.onSelectChannel,
     required this.onToggleFavorite,
     required this.onOpenSideChannelList,
     required this.onOpenPreviewGuide,
     required this.onOpenQuickSettings,
     this.onOpenSearch,
+    this.onCycleChannelSort,
     this.onEnterPip,
     this.hasReminder,
     this.onProgramOptions,
@@ -116,6 +121,13 @@ class _TransparentEpgOverlayState extends State<TransparentEpgOverlay> {
             icon: Symbols.search_rounded,
             tooltip: t.liveTvGuide.searchGuide,
             onTap: widget.onOpenSearch!,
+          ),
+        if (widget.onCycleChannelSort != null)
+          _HeaderActionButton(
+            icon: Symbols.sort_rounded,
+            tooltip: t.liveTvGuide.sortTooltip(order: liveTvChannelSortLabel(widget.channelSortOrder)),
+            accentColor: widget.channelSortOrder != LiveTvChannelSortOrder.custom ? widget.accentColor : null,
+            onTap: widget.onCycleChannelSort!,
           ),
         if (widget.onEnterPip != null)
           _HeaderActionButton(
@@ -287,9 +299,10 @@ class _TransparentEpgOverlayState extends State<TransparentEpgOverlay> {
 class _HeaderActionButton extends StatelessWidget {
   final IconData icon;
   final String tooltip;
+  final Color? accentColor;
   final VoidCallback onTap;
 
-  const _HeaderActionButton({required this.icon, required this.tooltip, required this.onTap});
+  const _HeaderActionButton({required this.icon, required this.tooltip, this.accentColor, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -301,12 +314,13 @@ class _HeaderActionButton extends StatelessWidget {
           child: Container(
             width: 34,
             height: 34,
-            decoration: const BoxDecoration(
-              color: Color(0x28FFFFFF),
-              borderRadius: BorderRadius.all(Radius.circular(8)),
+            decoration: BoxDecoration(
+              color: const Color(0x28FFFFFF),
+              borderRadius: const BorderRadius.all(Radius.circular(8)),
+              border: accentColor != null ? Border.fromBorderSide(BorderSide(color: accentColor!)) : null,
             ),
             alignment: Alignment.center,
-            child: AppIcon(icon, size: 18, color: LiveTvGuidePalette.textPrimary),
+            child: AppIcon(icon, size: 18, color: accentColor ?? LiveTvGuidePalette.textPrimary),
           ),
         ),
       ),

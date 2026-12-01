@@ -14,6 +14,7 @@ import '../../../../widgets/clickable_cursor.dart';
 import '../../../../widgets/tv_virtual_keyboard.dart';
 import '../controllers/live_tv_guide_controller.dart';
 import '../widgets/channel_logo_badge.dart';
+import '../widgets/channel_sort_label.dart';
 
 /// Overlay for creating/renaming/deleting custom local channel groups, assigning
 /// channels to groups, hiding unwanted channels, and reordering channels.
@@ -426,18 +427,32 @@ class _GroupManagerOverlayState extends State<GroupManagerOverlay> {
       ),
       child: Column(
         children: [
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            alignment: WrapAlignment.spaceBetween,
             children: [
-              Expanded(
-                child: Text(
-                  t.liveTvGuide.channelOrderHint,
-                  style: const TextStyle(color: LiveTvGuidePalette.textSecondary, fontSize: 12),
-                ),
+              Text(
+                t.liveTvGuide.channelOrderHint,
+                style: const TextStyle(color: LiveTvGuidePalette.textSecondary, fontSize: 12),
               ),
-              TextButton.icon(
-                onPressed: widget.guide.resetChannelOrder,
-                icon: const AppIcon(Symbols.restart_alt_rounded, size: 16),
-                label: Text(t.liveTvGuide.resetOrder),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextButton.icon(
+                    onPressed: widget.guide.cycleChannelSortOrder,
+                    icon: const AppIcon(Symbols.sort_rounded, size: 16),
+                    label: Text(
+                      t.liveTvGuide.sortTooltip(order: liveTvChannelSortLabel(widget.guide.channelSortOrder)),
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: widget.guide.resetChannelOrder,
+                    icon: const AppIcon(Symbols.restart_alt_rounded, size: 16),
+                    label: Text(t.liveTvGuide.resetOrder),
+                  ),
+                ],
               ),
             ],
           ),

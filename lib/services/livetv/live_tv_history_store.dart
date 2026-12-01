@@ -23,6 +23,7 @@ class LiveTvHistoryStore {
   static const _customGroupsKey = 'live_tv_guide_custom_groups';
   static const _hiddenChannelsKey = 'live_tv_guide_hidden_channels';
   static const _channelOrderKey = 'live_tv_guide_channel_order';
+  static const _channelSortOrderKey = 'live_tv_guide_channel_sort';
   static const _remoteBindingsKey = 'live_tv_guide_remote_bindings';
   static const _remindersKey = 'live_tv_guide_reminders';
   static const _timeshiftCacheMbKey = 'live_tv_guide_timeshift_cache_mb';
@@ -85,6 +86,9 @@ class LiveTvHistoryStore {
 
   List<String> get customChannelOrder =>
       List<String>.unmodifiable(_prefs.getStringList(_channelOrderKey) ?? const <String>[]);
+
+  LiveTvChannelSortOrder get channelSortOrder =>
+      LiveTvChannelSortOrder.fromStorage(_prefs.getString(_channelSortOrderKey));
 
   Map<String, dynamic>? get remoteBindingsJson {
     final raw = _prefs.getString(_remoteBindingsKey);
@@ -165,6 +169,8 @@ class LiveTvHistoryStore {
       _prefs.setStringList(_hiddenChannelsKey, keys.toSet().toList(growable: false));
 
   Future<void> setCustomChannelOrder(List<String> keys) => _prefs.setStringList(_channelOrderKey, keys);
+
+  Future<void> setChannelSortOrder(LiveTvChannelSortOrder order) => _prefs.setString(_channelSortOrderKey, order.name);
 
   Future<void> setRemoteBindingsJson(Map<String, dynamic>? bindings) async {
     if (bindings == null) {

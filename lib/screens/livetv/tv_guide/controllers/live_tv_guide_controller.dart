@@ -64,6 +64,7 @@ class LiveTvGuideController extends ChangeNotifier {
   List<LiveTvCustomGroup> _customGroups = const [];
   Set<String> _hiddenChannelKeys = const {};
   List<String> _customChannelOrder = const [];
+  LiveTvChannelSortOrder _channelSortOrder = LiveTvChannelSortOrder.custom;
 
   DateTime? _lastBackInFullscreenAt;
   bool _disposed = false;
@@ -86,6 +87,7 @@ class LiveTvGuideController extends ChangeNotifier {
       _customGroups = List<LiveTvCustomGroup>.of(historyStore.customGroups);
       _hiddenChannelKeys = Set<String>.of(historyStore.hiddenChannelScopeKeys);
       _customChannelOrder = List<String>.of(historyStore.customChannelOrder);
+      _channelSortOrder = historyStore.channelSortOrder;
     }
   }
 
@@ -117,6 +119,7 @@ class LiveTvGuideController extends ChangeNotifier {
   bool? get use24HourClock => _use24HourClock;
   bool get showClockOverlay => _showClockOverlay;
   bool get showStatsOverlay => _showStatsOverlay;
+  LiveTvChannelSortOrder get channelSortOrder => _channelSortOrder;
   List<LiveTvCustomGroup> get customGroups => List<LiveTvCustomGroup>.unmodifiable(_customGroups);
   Set<String> get hiddenChannelScopeKeys => Set<String>.unmodifiable(_hiddenChannelKeys);
 
@@ -396,6 +399,15 @@ class LiveTvGuideController extends ChangeNotifier {
     await _historyStore?.setHiddenChannelScopeKeys(_hiddenChannelKeys);
   }
 
+  Future<void> setChannelSortOrder(LiveTvChannelSortOrder order) async {
+    if (_channelSortOrder == order) return;
+    _channelSortOrder = order;
+    notifyListeners();
+    await _historyStore?.setChannelSortOrder(order);
+  }
+
+  Future<void> cycleChannelSortOrder([int delta = 1]) => setChannelSortOrder(_channelSortOrder.step(delta));
+
   Future<void> moveChannel(int oldIndex, int newIndex) async {
     final ordered = allChannelsIncludingHidden;
     if (oldIndex < 0 || oldIndex >= ordered.length || newIndex < 0 || newIndex >= ordered.length) return;
@@ -403,9 +415,18 @@ class LiveTvGuideController extends ChangeNotifier {
     final moved = keys.removeAt(oldIndex);
     keys.insert(newIndex, moved);
     _customChannelOrder = keys;
+    // Switch back to Custom Order when the user manually reorders channels so
+    // their edits take effect immediately rather than being masked by another sort.
+    final switchedSort = _channelSortOrder != LiveTvChannelSortOrder.custom;
+    if (switchedSort) {
+      _channelSortOrder = LiveTvChannelSortOrder.custom;
+    }
     _rebuildVisibleChannels();
     notifyListeners();
     await _historyStore?.setCustomChannelOrder(_customChannelOrder);
+    if (switchedSort) {
+      await _historyStore?.setChannelSortOrder(_channelSortOrder);
+    }
   }
 
   Future<void> resetChannelOrder() async {
@@ -547,38 +568,107 @@ class LiveTvGuideController extends ChangeNotifier {
     return matched;
   }
 
-  /// Channels filtered by [groupId].
-  List<LiveTvChannel> channelsForGroup(String groupId, {required List<String> recentScopeKeys}) {
-    if (groupId == allGroupId) return _allChannels;
-    if (groupId == favoritesGroupId) {
-      return _allChannels.where(isFavorite).toList(growable: false);
+  static int _compareChannelNumbers(LiveTvChannel a, LiveTvChannel b) {
+    final aRaw = a.number?.trim() ?? '';
+    final bRaw = b.number?.trim() ?? '';
+    final aNum = double.tryParse(aRaw);
+    final bNum = double.tryParse(bRaw);
+    if (aNum != null && bNum != null) {
+      final cmp = aNum.compareTo(bNum);
+      if (cmp != 0) return cmp;
+    } else if (aNum != null) {
+      return -1;
+    } else if (bNum != null) {
+      return 1;
     }
+    if (aRaw.isNotEmpty && bRaw.isNotEmpty) {
+      final cmp = aRaw.compareTo(bRaw);
+      if (cmp != 0) return cmp;
+    }
+    return a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase());
+  }
+
+  List<LiveTvChannel> _applyChannelSort(List<LiveTvChannel> channels, {required List<String> recentScopeKeys}) {
+    if (channels.length <= 1 || _channelSortOrder == LiveTvChannelSortOrder.custom) {
+      return channels;
+    }
+    final sorted = List<LiveTvChannel>.of(channels);
+    switch (_channelSortOrder) {
+      case LiveTvChannelSortOrder.custom:
+        return channels;
+      case LiveTvChannelSortOrder.number:
+        sorted.sort(_compareChannelNumbers);
+      case LiveTvChannelSortOrder.nameAsc:
+        sorted.sort((a, b) {
+          final cmp = a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase());
+          return cmp != 0 ? cmp : _compareChannelNumbers(a, b);
+        });
+      case LiveTvChannelSortOrder.nameDesc:
+        sorted.sort((a, b) {
+          final cmp = b.displayName.toLowerCase().compareTo(a.displayName.toLowerCase());
+          return cmp != 0 ? cmp : _compareChannelNumbers(a, b);
+        });
+      case LiveTvChannelSortOrder.recent:
+        if (recentScopeKeys.isEmpty) return channels;
+        final recentRank = <String, int>{};
+        for (var i = 0; i < recentScopeKeys.length; i++) {
+          recentRank.putIfAbsent(recentScopeKeys[i], () => i);
+        }
+        // Track base positions explicitly so unwatched channels preserve their
+        // existing custom/numeric order beneath recently watched channels.
+        final baseIndex = <String, int>{};
+        for (var i = 0; i < sorted.length; i++) {
+          baseIndex.putIfAbsent(liveTvChannelScopeKey(sorted[i]), () => i);
+        }
+        sorted.sort((a, b) {
+          final aKey = liveTvChannelScopeKey(a);
+          final bKey = liveTvChannelScopeKey(b);
+          final aRank = recentRank[aKey];
+          final bRank = recentRank[bKey];
+          if (aRank != null && bRank != null) return aRank.compareTo(bRank);
+          if (aRank != null) return -1;
+          if (bRank != null) return 1;
+          return (baseIndex[aKey] ?? 0).compareTo(baseIndex[bKey] ?? 0);
+        });
+    }
+    return List<LiveTvChannel>.unmodifiable(sorted);
+  }
+
+  /// Channels filtered by [groupId] and ordered by the active [channelSortOrder].
+  ///
+  /// The dedicated [recentGroupId] group always preserves most-recently-watched order.
+  List<LiveTvChannel> channelsForGroup(String groupId, {required List<String> recentScopeKeys}) {
     if (groupId == recentGroupId) {
       final byKey = {for (final ch in _allChannels) liveTvChannelScopeKey(ch): ch};
       return [for (final scopeKey in recentScopeKeys) ?byKey[scopeKey]];
     }
-    if (groupId.startsWith('custom:')) {
+    final List<LiveTvChannel> filtered;
+    if (groupId == allGroupId) {
+      filtered = _allChannels;
+    } else if (groupId == favoritesGroupId) {
+      filtered = _allChannels.where(isFavorite).toList(growable: false);
+    } else if (groupId.startsWith('custom:')) {
       final id = groupId.substring('custom:'.length);
       final group = _customGroups.where((g) => g.id == id).firstOrNull;
       if (group == null) return const [];
       final allowed = group.channelScopeKeys.toSet();
-      return _allChannels.where((ch) => allowed.contains(liveTvChannelScopeKey(ch))).toList(growable: false);
-    }
-    if (groupId.startsWith('genre:')) {
+      filtered = _allChannels.where((ch) => allowed.contains(liveTvChannelScopeKey(ch))).toList(growable: false);
+    } else if (groupId.startsWith('genre:')) {
       final name = groupId.substring('genre:'.length);
       final genre = LiveTvSmartGenre.values.where((g) => g.name == name).firstOrNull;
       if (genre == null) return const [];
-      return _channelsMatchingSmartGenre(genre);
-    }
-    if (groupId.startsWith('server:')) {
+      filtered = _channelsMatchingSmartGenre(genre);
+    } else if (groupId.startsWith('server:')) {
       final parts = groupId.split(':');
       final serverId = parts.length > 1 ? parts[1] : '';
       final dvrKey = parts.length > 2 ? parts[2] : '';
-      return _allChannels
+      filtered = _allChannels
           .where((ch) => (ch.serverId ?? '') == serverId && (ch.liveDvrKey ?? '') == dvrKey)
           .toList(growable: false);
+    } else {
+      filtered = _allChannels;
     }
-    return _allChannels;
+    return _applyChannelSort(filtered, recentScopeKeys: recentScopeKeys);
   }
 
   /// Universal search across channel numbers, names, and airing/upcoming EPG programs.

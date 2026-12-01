@@ -214,4 +214,106 @@ void main() {
     await controller.deleteCustomGroup(custom.id);
     expect(controller.customGroups, isEmpty);
   });
+
+  test('channel sorting supports custom, number, alphabetical A-Z/Z-A, recent, and persists across restarts', () async {
+    final prefs = await SharedPreferences.getInstance();
+    final store = LiveTvHistoryStore(prefs);
+    final controller = LiveTvGuideController(historyStore: store);
+    addTearDown(controller.dispose);
+
+    final cTen = _ch('10', '10.1', 'Alpha');
+    final cTwo = _ch('2', '2.1', 'zeta');
+    final cFour = _ch('4', '4.1', 'Bravo');
+    final cUnnumbered = LiveTvChannel(
+      key: '99',
+      number: '',
+      callSign: 'Middle',
+      title: 'Middle',
+      serverId: 'srv-1',
+      serverName: 'Antenna',
+      liveDvrKey: 'dvr-srv-1',
+      liveTvSourceTitle: 'Antenna',
+      favoriteSource: 'server://srv-1/epg',
+    );
+    controller.seedForTest(channels: [cTen, cTwo, cFour, cUnnumbered]);
+
+    final recents = [liveTvChannelScopeKey(cFour), liveTvChannelScopeKey(cUnnumbered)];
+
+    // Default custom order starts in seed order.
+    expect(controller.channelSortOrder, LiveTvChannelSortOrder.custom);
+    expect(controller.channelsForGroup(LiveTvGuideController.allGroupId, recentScopeKeys: recents).map((c) => c.key), [
+      '10',
+      '2',
+      '4',
+      '99',
+    ]);
+
+    // Numeric order sorts 2.1 < 4.1 < 10.1 and puts unnumbered channels last.
+    await controller.setChannelSortOrder(LiveTvChannelSortOrder.number);
+    expect(controller.channelsForGroup(LiveTvGuideController.allGroupId, recentScopeKeys: recents).map((c) => c.key), [
+      '2',
+      '4',
+      '10',
+      '99',
+    ]);
+
+    // Alphabetical A-Z (case-insensitive).
+    await controller.setChannelSortOrder(LiveTvChannelSortOrder.nameAsc);
+    expect(controller.channelsForGroup(LiveTvGuideController.allGroupId, recentScopeKeys: recents).map((c) => c.key), [
+      '10',
+      '4',
+      '99',
+      '2',
+    ]);
+
+    // Alphabetical Z-A (case-insensitive).
+    await controller.setChannelSortOrder(LiveTvChannelSortOrder.nameDesc);
+    expect(controller.channelsForGroup(LiveTvGuideController.allGroupId, recentScopeKeys: recents).map((c) => c.key), [
+      '2',
+      '99',
+      '4',
+      '10',
+    ]);
+
+    // Recently Watched pins recent channels in watch-recency order, preserving
+    // base order for remaining channels.
+    await controller.setChannelSortOrder(LiveTvChannelSortOrder.recent);
+    expect(controller.channelsForGroup(LiveTvGuideController.allGroupId, recentScopeKeys: recents).map((c) => c.key), [
+      '4',
+      '99',
+      '10',
+      '2',
+    ]);
+
+    // Dedicated Recent group always preserves watch-recency order even under Z-A sort.
+    await controller.setChannelSortOrder(LiveTvChannelSortOrder.nameDesc);
+    expect(
+      controller.channelsForGroup(LiveTvGuideController.recentGroupId, recentScopeKeys: recents).map((c) => c.key),
+      ['4', '99'],
+    );
+
+    // Persistence across restart + forward/backward cycling wrap-around.
+    expect(store.channelSortOrder, LiveTvChannelSortOrder.nameDesc);
+    final reopened = LiveTvGuideController(historyStore: store);
+    addTearDown(reopened.dispose);
+    expect(reopened.channelSortOrder, LiveTvChannelSortOrder.nameDesc);
+
+    await reopened.cycleChannelSortOrder(1);
+    expect(reopened.channelSortOrder, LiveTvChannelSortOrder.recent);
+    await reopened.cycleChannelSortOrder(1);
+    expect(reopened.channelSortOrder, LiveTvChannelSortOrder.custom);
+    await reopened.cycleChannelSortOrder(-1);
+    expect(reopened.channelSortOrder, LiveTvChannelSortOrder.recent);
+
+    // Manual channel reordering switches back to custom sort so edits apply immediately.
+    await controller.moveChannel(0, 2);
+    expect(controller.channelSortOrder, LiveTvChannelSortOrder.custom);
+    expect(store.channelSortOrder, LiveTvChannelSortOrder.custom);
+    expect(controller.channelsForGroup(LiveTvGuideController.allGroupId, recentScopeKeys: recents).map((c) => c.key), [
+      '2',
+      '4',
+      '10',
+      '99',
+    ]);
+  });
 }

@@ -264,7 +264,7 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
   Future<void> _enterMultiview() async {
     if (!_initialized || _exiting || !_multiview.isSupported) return;
     final multiServer = context.read<MultiServerProvider?>();
-    final pool = _activeChannels.isNotEmpty ? _activeChannels : _guide.allChannels;
+    final pool = _activeChannels.isNotEmpty ? _activeChannels : _sortedAllChannels;
     final current = _player.currentChannel ?? pool.firstOrNull;
     final initial = <LiveTvChannel>[];
     if (current != null) initial.add(current);
@@ -307,7 +307,7 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
 
   Future<void> _addMultiviewPane() async {
     final multiServer = context.read<MultiServerProvider?>();
-    final pool = _activeChannels.isNotEmpty ? _activeChannels : _guide.allChannels;
+    final pool = _activeChannels.isNotEmpty ? _activeChannels : _sortedAllChannels;
     final usedKeys = _multiview.panes
         .map((p) => p.channel)
         .whereType<LiveTvChannel>()
@@ -569,6 +569,9 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
   List<LiveTvChannel> get _activeChannels =>
       _guide.channelsForGroup(_guide.selectedGroupId, recentScopeKeys: _player.recentScopeKeys);
 
+  List<LiveTvChannel> get _sortedAllChannels =>
+      _guide.channelsForGroup(LiveTvGuideController.allGroupId, recentScopeKeys: _player.recentScopeKeys);
+
   Map<LiveTvSmartGenre, String> get _smartGenreLabels => {
     LiveTvSmartGenre.sports: t.liveTvGuide.genreSports,
     LiveTvSmartGenre.news: t.liveTvGuide.genreNews,
@@ -579,7 +582,7 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
 
   bool _dispatchRemoteAction(LiveTvRemoteAction action, {required bool isRepeat}) {
     final multiServer = context.read<MultiServerProvider?>();
-    final channels = _activeChannels.isNotEmpty ? _activeChannels : _guide.allChannels;
+    final channels = _activeChannels.isNotEmpty ? _activeChannels : _sortedAllChannels;
 
     switch (action) {
       case LiveTvRemoteAction.zapUp:
@@ -842,6 +845,7 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                       showChannelNumbers: _guide.showChannelNumbers,
                       showChannelLogos: _guide.showChannelLogos,
                       use24HourClock: _guide.use24HourClock,
+                      channelSortOrder: _guide.channelSortOrder,
                       onSidebarExpandedChanged: (expanded) => setState(() => _sidebarExpanded = expanded),
                       onSelectGroup: _guide.selectGroup,
                       onSelectChannel: _handlePreviewSelectChannel,
@@ -851,6 +855,7 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                       },
                       onExpandPreviewToFullScreen: _guide.enterFullscreen,
                       onOpenSearch: _guide.openSearch,
+                      onCycleChannelSort: () => unawaited(_guide.cycleChannelSortOrder()),
                       onOpenQuickSettings: _guide.openQuickSettings,
                       onOpenRecordings: _hasAnyDvrServer(multiServer) ? _guide.openRecordings : null,
                       onEnterPip: activePlayer == null ? null : _enterPip,
@@ -872,7 +877,7 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                 if (mode == LiveTvOverlayMode.transparentEpg)
                   Positioned.fill(
                     child: TransparentEpgOverlay(
-                      channels: visibleChannels.isNotEmpty ? visibleChannels : _guide.allChannels,
+                      channels: visibleChannels.isNotEmpty ? visibleChannels : _sortedAllChannels,
                       programsForChannel: _guide.programsForChannel,
                       isFavorite: _guide.isFavorite,
                       playingChannel: _player.currentChannel,
@@ -886,6 +891,7 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                       showChannelNumbers: _guide.showChannelNumbers,
                       showChannelLogos: _guide.showChannelLogos,
                       use24HourClock: _guide.use24HourClock,
+                      channelSortOrder: _guide.channelSortOrder,
                       onSelectChannel: _handleTuneAndFullscreen,
                       onToggleFavorite: (ch) {
                         if (multiServer != null) unawaited(_guide.toggleFavorite(ch, multiServer));
@@ -894,6 +900,7 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                       onOpenPreviewGuide: _guide.enterPreviewGuide,
                       onOpenQuickSettings: _guide.openQuickSettings,
                       onOpenSearch: _guide.openSearch,
+                      onCycleChannelSort: () => unawaited(_guide.cycleChannelSortOrder()),
                       onEnterPip: activePlayer == null ? null : _enterPip,
                       hasReminder: _reminders.hasReminder,
                       onProgramOptions: _openProgramActionSheet,
@@ -924,8 +931,10 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                       showChannelNumbers: _guide.showChannelNumbers,
                       showChannelLogos: _guide.showChannelLogos,
                       use24HourClock: _guide.use24HourClock,
+                      channelSortOrder: _guide.channelSortOrder,
                       onSelectGroup: _guide.selectGroup,
                       onSelectChannel: _handleTuneAndFullscreen,
+                      onCycleChannelSort: () => unawaited(_guide.cycleChannelSortOrder()),
                       onProgramOptions: _openProgramActionSheet,
                       onClose: _guide.enterFullscreen,
                     ),
@@ -995,6 +1004,7 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                       enableBlur: _guide.rawBlurPreference,
                       autoPreviewOnFocus: _guide.autoPreviewOnFocus,
                       defaultView: _guide.defaultView,
+                      channelSortOrder: _guide.channelSortOrder,
                       startInLiveTvOnLaunch:
                           SettingsService.instanceOrNull?.read(SettingsService.startupSection) ==
                           NavigationTabId.liveTv,
@@ -1015,6 +1025,7 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                       onBlurChanged: (v) => unawaited(_guide.setEnableFrostedBlur(v)),
                       onAutoPreviewChanged: (v) => unawaited(_guide.setAutoPreviewOnFocus(v)),
                       onDefaultViewChanged: (v) => unawaited(_guide.setDefaultView(v)),
+                      onChannelSortOrderChanged: (v) => unawaited(_guide.setChannelSortOrder(v)),
                       onStartInLiveTvChanged: (enabled) {
                         final settings = SettingsService.instanceOrNull;
                         if (settings == null) return;
@@ -1111,7 +1122,7 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                       controller: _multiview,
                       groups: groups,
                       selectedGroupId: _guide.selectedGroupId,
-                      channels: visibleChannels.isNotEmpty ? visibleChannels : _guide.allChannels,
+                      channels: visibleChannels.isNotEmpty ? visibleChannels : _sortedAllChannels,
                       currentProgramFor: _guide.currentProgramFor,
                       isFavorite: _guide.isFavorite,
                       opacity: _guide.overlayOpacity,

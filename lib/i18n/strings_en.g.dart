@@ -4548,6 +4548,27 @@ class Translations$liveTvGuide$en {
 
 	/// en: 'Open Plezy directly into Live TV when launching the app'
 	String get startInLiveTvSubtitle => 'Open Plezy directly into Live TV when launching the app';
+
+	/// en: 'Sort Channels'
+	String get channelSort => 'Sort Channels';
+
+	/// en: 'Custom Order'
+	String get sortCustom => 'Custom Order';
+
+	/// en: 'Channel Number'
+	String get sortNumber => 'Channel Number';
+
+	/// en: 'Name (A–Z)'
+	String get sortNameAsc => 'Name (A–Z)';
+
+	/// en: 'Name (Z–A)'
+	String get sortNameDesc => 'Name (Z–A)';
+
+	/// en: 'Recently Watched'
+	String get sortRecent => 'Recently Watched';
+
+	/// en: 'Sort: ${order}'
+	String sortTooltip({required Object order}) => 'Sort: ${order}';
 }
 
 // Path: collections
@@ -10203,6 +10224,13 @@ extension on Translations {
 			'liveTvGuide.selectChannel' => 'Select Channel',
 			'liveTvGuide.startInLiveTvOnLaunch' => 'Start in Live TV on Launch',
 			'liveTvGuide.startInLiveTvSubtitle' => 'Open Plezy directly into Live TV when launching the app',
+			'liveTvGuide.channelSort' => 'Sort Channels',
+			'liveTvGuide.sortCustom' => 'Custom Order',
+			'liveTvGuide.sortNumber' => 'Channel Number',
+			'liveTvGuide.sortNameAsc' => 'Name (A–Z)',
+			'liveTvGuide.sortNameDesc' => 'Name (Z–A)',
+			'liveTvGuide.sortRecent' => 'Recently Watched',
+			'liveTvGuide.sortTooltip' => ({required Object order}) => 'Sort: ${order}',
 			'collections.title' => 'Collections',
 			'collections.collection' => 'Collection',
 			'collections.empty' => 'Collection is empty',
@@ -10563,6 +10591,8 @@ extension on Translations {
 			'shaders.mode' => 'Mode',
 			'shaders.importShader' => 'Import Shader',
 			'shaders.customShaderDescription' => 'Custom GLSL shader',
+			_ => null,
+		} ?? switch (path) {
 			'shaders.shaderImported' => 'Shader imported',
 			'shaders.shaderImportFailed' => 'Failed to import shader',
 			'shaders.deleteShader' => 'Delete Shader',
@@ -10570,8 +10600,6 @@ extension on Translations {
 			'companionRemote.title' => 'Companion Remote',
 			'companionRemote.connectedTo' => ({required Object name}) => 'Connected to ${name}',
 			'companionRemote.unknownDevice' => 'Unknown Device',
-			_ => null,
-		} ?? switch (path) {
 			'companionRemote.session.startingServer' => 'Starting remote server...',
 			'companionRemote.session.hostAddress' => 'Host Address',
 			'companionRemote.session.connected' => 'Connected',

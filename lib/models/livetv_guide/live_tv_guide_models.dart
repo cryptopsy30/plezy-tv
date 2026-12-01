@@ -113,6 +113,34 @@ enum LiveTvAspectMode {
   LiveTvAspectMode get next => values[(index + 1) % values.length];
 }
 
+/// Persistent channel sort order applied across Live TV guide views and zapping.
+enum LiveTvChannelSortOrder {
+  /// Preserves user-defined manual ordering (falling back to numeric channel order).
+  custom,
+
+  /// Ascending numeric channel order (e.g. 2.1, 4.1, 10.1), ignoring manual order.
+  number,
+
+  /// Alphabetical A–Z by channel display name.
+  nameAsc,
+
+  /// Alphabetical Z–A by channel display name.
+  nameDesc,
+
+  /// Recently watched channels pinned to the top in watch-recency order,
+  /// followed by remaining channels in their existing order.
+  recent;
+
+  LiveTvChannelSortOrder step(int delta) => values[(index + delta) % values.length];
+
+  static LiveTvChannelSortOrder fromStorage(String? value) {
+    for (final v in values) {
+      if (v.name == value) return v;
+    }
+    return LiveTvChannelSortOrder.custom;
+  }
+}
+
 /// Split-screen layout geometry presets for Phase 4 Multiview.
 enum LiveTvMultiviewLayout {
   sideBySide(2),

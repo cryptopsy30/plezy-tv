@@ -16,6 +16,7 @@ import '../../../../widgets/clickable_cursor.dart';
 import '../../../../widgets/system_clock.dart';
 import '../../../../widgets/video_controls/widgets/volume_control.dart';
 import '../widgets/channel_logo_badge.dart';
+import '../widgets/channel_sort_label.dart';
 import '../widgets/epg_grid_view.dart';
 
 /// Geometry metrics shared between [PreviewGuideOverlay] and the persistent
@@ -81,6 +82,7 @@ class PreviewGuideOverlay extends StatefulWidget {
   final bool showChannelNumbers;
   final bool showChannelLogos;
   final bool? use24HourClock;
+  final LiveTvChannelSortOrder channelSortOrder;
   final ValueChanged<bool> onSidebarExpandedChanged;
   final ValueChanged<String> onSelectGroup;
   final ValueChanged<LiveTvChannel> onSelectChannel;
@@ -88,6 +90,7 @@ class PreviewGuideOverlay extends StatefulWidget {
   final ValueChanged<LiveTvChannel> onToggleFavorite;
   final VoidCallback onExpandPreviewToFullScreen;
   final VoidCallback? onOpenSearch;
+  final VoidCallback? onCycleChannelSort;
   final VoidCallback? onOpenQuickSettings;
   final VoidCallback? onOpenRecordings;
   final VoidCallback? onEnterPip;
@@ -119,6 +122,7 @@ class PreviewGuideOverlay extends StatefulWidget {
     this.showChannelNumbers = true,
     this.showChannelLogos = true,
     this.use24HourClock,
+    this.channelSortOrder = LiveTvChannelSortOrder.custom,
     required this.onSidebarExpandedChanged,
     required this.onSelectGroup,
     required this.onSelectChannel,
@@ -126,6 +130,7 @@ class PreviewGuideOverlay extends StatefulWidget {
     required this.onToggleFavorite,
     required this.onExpandPreviewToFullScreen,
     this.onOpenSearch,
+    this.onCycleChannelSort,
     this.onOpenQuickSettings,
     this.onOpenRecordings,
     this.onEnterPip,
@@ -655,6 +660,38 @@ class _PreviewGuideOverlayState extends State<PreviewGuideOverlay> {
                   ),
                   alignment: Alignment.center,
                   child: AppIcon(Symbols.search_rounded, size: 17, color: widget.accentColor),
+                ),
+              ),
+            ),
+          ),
+        if (widget.onCycleChannelSort != null)
+          Tooltip(
+            message: t.liveTvGuide.sortTooltip(order: liveTvChannelSortLabel(widget.channelSortOrder)),
+            child: ClickableCursor(
+              child: GestureDetector(
+                onTap: widget.onCycleChannelSort,
+                child: Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: LiveTvGuidePalette.surfaceElevated,
+                    borderRadius: const BorderRadius.all(Radius.circular(8)),
+                    border: Border.fromBorderSide(
+                      BorderSide(
+                        color: widget.channelSortOrder != LiveTvChannelSortOrder.custom
+                            ? widget.accentColor
+                            : LiveTvGuidePalette.borderSubtle,
+                      ),
+                    ),
+                  ),
+                  alignment: Alignment.center,
+                  child: AppIcon(
+                    Symbols.sort_rounded,
+                    size: 17,
+                    color: widget.channelSortOrder != LiveTvChannelSortOrder.custom
+                        ? widget.accentColor
+                        : LiveTvGuidePalette.textPrimary,
+                  ),
                 ),
               ),
             ),

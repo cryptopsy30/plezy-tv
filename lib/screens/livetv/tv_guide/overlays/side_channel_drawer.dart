@@ -14,6 +14,7 @@ import '../../../../models/livetv_program.dart';
 import '../../../../widgets/app_icon.dart';
 import '../../../../widgets/clickable_cursor.dart';
 import '../widgets/channel_logo_badge.dart';
+import '../widgets/channel_sort_label.dart';
 
 enum _SideDrawerPane { groups, channels, schedule }
 
@@ -40,8 +41,10 @@ class SideChannelDrawer extends StatefulWidget {
   final bool showChannelNumbers;
   final bool showChannelLogos;
   final bool? use24HourClock;
+  final LiveTvChannelSortOrder channelSortOrder;
   final ValueChanged<String> onSelectGroup;
   final ValueChanged<LiveTvChannel> onSelectChannel;
+  final VoidCallback? onCycleChannelSort;
   final void Function(LiveTvChannel channel, LiveTvProgram program)? onProgramOptions;
   final VoidCallback onClose;
 
@@ -61,8 +64,10 @@ class SideChannelDrawer extends StatefulWidget {
     this.showChannelNumbers = true,
     this.showChannelLogos = true,
     this.use24HourClock,
+    this.channelSortOrder = LiveTvChannelSortOrder.custom,
     required this.onSelectGroup,
     required this.onSelectChannel,
+    this.onCycleChannelSort,
     this.onProgramOptions,
     required this.onClose,
   });
@@ -471,6 +476,8 @@ class _SideChannelDrawerState extends State<SideChannelDrawer> {
   }
 
   Widget _buildChannelsColumn({required LiveTvGuideGroup? selectedGroup, required bool showCompactScheduleButton}) {
+    final isNonDefaultSort = widget.channelSortOrder != LiveTvChannelSortOrder.custom;
+    final sortTooltip = t.liveTvGuide.sortTooltip(order: liveTvChannelSortLabel(widget.channelSortOrder));
     return SafeArea(
       left: !_showingGroups,
       right: false,
@@ -482,50 +489,85 @@ class _SideChannelDrawerState extends State<SideChannelDrawer> {
             decoration: const BoxDecoration(
               border: Border(bottom: BorderSide(color: LiveTvGuidePalette.borderSubtle)),
             ),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                ClickableCursor(
-                  child: GestureDetector(
-                    onTap: () => setState(() {
-                      _activePane = _showingGroups ? _SideDrawerPane.channels : _SideDrawerPane.groups;
-                    }),
-                    child: const AppIcon(Symbols.menu_rounded, size: 20, color: LiveTvGuidePalette.accent),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    selectedGroup?.label ?? t.liveTvGuide.allChannels,
-                    style: const TextStyle(
-                      color: LiveTvGuidePalette.textPrimary,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                Text(
-                  '${widget.channels.length}',
-                  style: const TextStyle(
-                    color: LiveTvGuidePalette.textSecondary,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                if (showCompactScheduleButton && _focusedChannel != null) ...[
-                  const SizedBox(width: 8),
-                  Tooltip(
-                    message: t.liveTv.guide,
-                    child: ClickableCursor(
+                Row(
+                  children: [
+                    ClickableCursor(
                       child: GestureDetector(
                         onTap: () => setState(() {
-                          _compactShowingSchedule = true;
-                          _activePane = _SideDrawerPane.schedule;
+                          _activePane = _showingGroups ? _SideDrawerPane.channels : _SideDrawerPane.groups;
                         }),
-                        child: const AppIcon(Symbols.view_agenda_rounded, size: 19, color: LiveTvGuidePalette.accent),
+                        child: const AppIcon(Symbols.menu_rounded, size: 20, color: LiveTvGuidePalette.accent),
                       ),
                     ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        selectedGroup?.label ?? t.liveTvGuide.allChannels,
+                        style: const TextStyle(
+                          color: LiveTvGuidePalette.textPrimary,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    Text(
+                      '${widget.channels.length}',
+                      style: const TextStyle(
+                        color: LiveTvGuidePalette.textSecondary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    if (widget.onCycleChannelSort != null) ...[
+                      const SizedBox(width: 8),
+                      Tooltip(
+                        message: sortTooltip,
+                        child: ClickableCursor(
+                          child: GestureDetector(
+                            onTap: widget.onCycleChannelSort,
+                            child: AppIcon(
+                              Symbols.sort_rounded,
+                              size: 19,
+                              color: isNonDefaultSort ? widget.accentColor : LiveTvGuidePalette.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                    if (showCompactScheduleButton && _focusedChannel != null) ...[
+                      const SizedBox(width: 8),
+                      Tooltip(
+                        message: t.liveTv.guide,
+                        child: ClickableCursor(
+                          child: GestureDetector(
+                            onTap: () => setState(() {
+                              _compactShowingSchedule = true;
+                              _activePane = _SideDrawerPane.schedule;
+                            }),
+                            child: const AppIcon(
+                              Symbols.view_agenda_rounded,
+                              size: 19,
+                              color: LiveTvGuidePalette.accent,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                if (isNonDefaultSort) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    sortTooltip,
+                    style: TextStyle(color: widget.accentColor, fontSize: 11, fontWeight: FontWeight.w600),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ],
               ],

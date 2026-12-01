@@ -1847,7 +1847,14 @@
     "multiviewPaneError": "Stream unavailable (tuner busy or decoder limit)",
     "selectChannel": "Select Channel",
     "startInLiveTvOnLaunch": "Start in Live TV on Launch",
-    "startInLiveTvSubtitle": "Open Plezy directly into Live TV when launching the app"
+    "startInLiveTvSubtitle": "Open Plezy directly into Live TV when launching the app",
+    "channelSort": "Sort Channels",
+    "sortCustom": "Custom Order",
+    "sortNumber": "Channel Number",
+    "sortNameAsc": "Name (A–Z)",
+    "sortNameDesc": "Name (Z–A)",
+    "sortRecent": "Recently Watched",
+    "sortTooltip": "Sort: ${order}"
   },
   "collections": {
     "title": "Collections",

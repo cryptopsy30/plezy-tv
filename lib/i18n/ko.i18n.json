@@ -1837,7 +1837,14 @@
     "multiviewPaneError": "",
     "selectChannel": "",
     "startInLiveTvOnLaunch": "",
-    "startInLiveTvSubtitle": ""
+    "startInLiveTvSubtitle": "",
+    "channelSort": "",
+    "sortCustom": "",
+    "sortNumber": "",
+    "sortNameAsc": "",
+    "sortNameDesc": "",
+    "sortRecent": "",
+    "sortTooltip": ""
   },
   "collections": {
     "title": "컬렉션",

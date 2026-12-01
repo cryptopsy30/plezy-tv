@@ -11,6 +11,7 @@ import '../../../../models/livetv_guide/live_tv_guide_models.dart';
 import '../../../../mpv/mpv.dart';
 import '../../../../widgets/app_icon.dart';
 import '../../../../widgets/clickable_cursor.dart';
+import '../widgets/channel_sort_label.dart';
 
 /// Right-edge translucent quick settings drawer opened with Menu or from the Bottom Info Bar.
 class QuickSettingsDrawer extends StatefulWidget {
@@ -18,6 +19,7 @@ class QuickSettingsDrawer extends StatefulWidget {
   final bool enableBlur;
   final bool autoPreviewOnFocus;
   final LiveTvDefaultView defaultView;
+  final LiveTvChannelSortOrder channelSortOrder;
   final bool startInLiveTvOnLaunch;
   final LiveTvRowDensity rowDensity;
   final LiveTvAccentPreset accentPreset;
@@ -36,6 +38,7 @@ class QuickSettingsDrawer extends StatefulWidget {
   final ValueChanged<bool> onBlurChanged;
   final ValueChanged<bool> onAutoPreviewChanged;
   final ValueChanged<LiveTvDefaultView> onDefaultViewChanged;
+  final ValueChanged<LiveTvChannelSortOrder>? onChannelSortOrderChanged;
   final ValueChanged<bool>? onStartInLiveTvChanged;
   final ValueChanged<LiveTvRowDensity> onRowDensityChanged;
   final ValueChanged<LiveTvAccentPreset> onAccentPresetChanged;
@@ -67,6 +70,7 @@ class QuickSettingsDrawer extends StatefulWidget {
     required this.enableBlur,
     required this.autoPreviewOnFocus,
     required this.defaultView,
+    this.channelSortOrder = LiveTvChannelSortOrder.custom,
     this.startInLiveTvOnLaunch = false,
     required this.rowDensity,
     required this.accentPreset,
@@ -85,6 +89,7 @@ class QuickSettingsDrawer extends StatefulWidget {
     required this.onBlurChanged,
     required this.onAutoPreviewChanged,
     required this.onDefaultViewChanged,
+    this.onChannelSortOrderChanged,
     this.onStartInLiveTvChanged,
     required this.onRowDensityChanged,
     required this.onAccentPresetChanged,
@@ -174,6 +179,12 @@ class _QuickSettingsDrawerState extends State<QuickSettingsDrawer> {
     widget.onDefaultViewChanged(next);
   }
 
+  void _cycleChannelSort(int delta) {
+    final onChanged = widget.onChannelSortOrderChanged;
+    if (onChanged == null) return;
+    onChanged(widget.channelSortOrder.step(delta));
+  }
+
   void _cycleDensity(int delta) {
     const values = LiveTvRowDensity.values;
     final next = values[(widget.rowDensity.index + delta) % values.length];
@@ -232,6 +243,14 @@ class _QuickSettingsDrawerState extends State<QuickSettingsDrawer> {
         onActivate: () => _cycleDefaultView(1),
         onStep: _cycleDefaultView,
       ),
+      if (widget.onChannelSortOrderChanged != null)
+        _SettingsEntry(
+          icon: Symbols.sort_rounded,
+          title: t.liveTvGuide.channelSort,
+          trailingText: liveTvChannelSortLabel(widget.channelSortOrder),
+          onActivate: () => _cycleChannelSort(1),
+          onStep: _cycleChannelSort,
+        ),
       if (widget.onStartInLiveTvChanged != null)
         _SettingsEntry(
           icon: Symbols.power_settings_new_rounded,

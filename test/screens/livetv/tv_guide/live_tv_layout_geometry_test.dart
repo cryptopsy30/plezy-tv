@@ -179,7 +179,11 @@ void main() {
               );
             }
 
-            // 4. Every remaining Phase 2 overlay renders cleanly with zero overflow errors.
+            // 4. Every remaining Phase 2 overlay renders cleanly with zero overflow errors,
+            // including non-default channel sort indicators & sort controls.
+            await tester.runAsync(() => guide.cycleChannelSortOrder());
+            await tester.pump();
+
             guide.toggleTransparentEpg();
             await tester.pump();
             expect(find.byType(TransparentEpgOverlay), findsOneWidget);
@@ -191,6 +195,7 @@ void main() {
             guide.openQuickSettings();
             await tester.pump();
             expect(find.byType(QuickSettingsDrawer), findsOneWidget);
+            expect(find.text(t.liveTvGuide.channelSort), findsOneWidget);
 
             guide.openSearch();
             await tester.pump();
