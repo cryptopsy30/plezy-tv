@@ -73,6 +73,7 @@ Once `gh` is authenticated inside `.tooling/gh-config`:
 
 # Rolling pre-release downloads (auto-updated by publish-dev-release job):
 # https://github.com/cryptopsy30/plezy-tv/releases/tag/dev-latest
+# Firestick Downloader code (PlezyTV-universal.apk): 6009257
 ```
 
 ## 6. Syncing with Upstream `edde746/plezy`

@@ -294,7 +294,7 @@ jobs:
           Rolling development build from branch \`${GITHUB_REF_NAME}\` at commit \`${SHORT_SHA}\`.
 
           - **Windows x64**: \`PlezyTV-Windows-x64.zip\` (extract and run \`plezy.exe\`)
-          - **Universal Firestick / Android (all devices — best for Downloader short code)**: \`PlezyTV-universal.apk\`
+          - **Universal Firestick / Android (all devices — Firestick Downloader code \`6009257\`)**: \`PlezyTV-universal.apk\`
           - **Android Phone / Tablet & Firestick 4K Max Gen 2 / Cube (64-bit)**: \`PlezyTV-arm64-v8a.apk\`
           - **Firestick Lite / 4K / 4K Max Gen 1 & older Android (32-bit)**: \`PlezyTV-armeabi-v7a.apk\`
 
