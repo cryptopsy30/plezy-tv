@@ -77,8 +77,15 @@ Once `gh` is authenticated inside `.tooling/gh-config`:
 ```
 
 ## 6. Syncing with Upstream `edde746/plezy`
+Automated syncing runs every 6 hours via `.github/workflows/sync-upstream.yml` (from default branch `live-tv-revamp`): it fast-forwards `main` to `edde746/plezy:main`, merges `upstream/main` into `live-tv-revamp` only after Flutter format/analyze/test and CI guards pass, pushes, and triggers `plezy-tv-builds.yml`. On merge conflicts, verification failures, or upstream `.github/workflows/*` changes without `UPSTREAM_SYNC_TOKEN`, it leaves `live-tv-revamp` untouched and opens/updates an `upstream-sync` issue.
+
 ```bash
+# Trigger an immediate upstream sync (or dry-run) via GitHub Actions:
+.agents/skills/plezy-tv-dev/scripts/env.sh gh workflow run sync-upstream.yml --ref live-tv-revamp
+.agents/skills/plezy-tv-dev/scripts/env.sh gh workflow run sync-upstream.yml --ref live-tv-revamp -f dry_run=true
+
+# Manual local merge (use when resolving a conflict flagged by an upstream-sync issue):
 git fetch upstream
 git checkout main && git merge --ff-only upstream/main
-git checkout live-tv-revamp && git rebase main
+git checkout live-tv-revamp && git merge main
 ```

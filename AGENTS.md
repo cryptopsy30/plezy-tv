@@ -29,4 +29,18 @@ Every Dart / native / workflow edit must satisfy Plezy's automated checks:
 - **1.9 GB RAM ceiling**: **NEVER** run `dart analyze`, `flutter test`, or `build_runner` concurrently. Run all Dart/Flutter commands **one at a time**, and run `flutter test` **one test file per invocation** with `--no-pub -j 1` (compiling whole test directories in one call can OOM-kill the Dart compiler).
 - **Workspace-local `.tooling/` SDKs**: Flutter `3.47.1` lives at `.tooling/flutter/bin/` and GitHub CLI at `.tooling/gh/bin/`. Always invoke them via `.agents/skills/plezy-tv-dev/scripts/env.sh` (which pins `HOME`, `XDG_CONFIG_HOME`, `PUB_CACHE`, and `GH_CONFIG_DIR` inside `.tooling/` so sandboxed commands never write to `/home/crypt0/.config` or `~/.dartServer`).
 - **No Linux-to-Windows cross-builds or X11 forwarding**: Never run `flutter build windows` or Xorg/X11 GUI forwarding on this Linux VM.
-- **Git & release delivery**: The agent handles all git commits, branching, and pushes on `live-tv-revamp`. Pushes automatically build **Windows x64** (`PlezyTV-Windows-x64.zip`) and **Firestick APKs** (`PlezyTV-arm64-v8a.apk`, `PlezyTV-armeabi-v7a.apk`) via `.github/workflows/plezy-tv-builds.yml` and publish them to the rolling **`dev-latest`** GitHub pre-release (`https://github.com/cryptopsy30/plezy-tv/releases/tag/dev-latest`).
+- **Git & release delivery**: The agent handles all git commits, branching, and pushes on `live-tv-revamp` (the default branch of `cryptopsy30/plezy-tv`, while `main` mirrors upstream `edde746/plezy:main`). Pushes automatically build **Windows x64** (`PlezyTV-Windows-x64.zip`) and **Firestick APKs** (`PlezyTV-arm64-v8a.apk`, `PlezyTV-armeabi-v7a.apk`, `PlezyTV-universal.apk`) via `.github/workflows/plezy-tv-builds.yml` and publish them to the rolling **`dev-latest`** GitHub pre-release (`https://github.com/cryptopsy30/plezy-tv/releases/tag/dev-latest`). Automated upstream syncing runs every 6 hours via `.github/workflows/sync-upstream.yml` (merging `edde746/plezy:main` into `live-tv-revamp` only after Flutter verification passes, opening an `upstream-sync` issue on conflicts or verification failures).
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs are tracked as GitHub Issues in `cryptopsy30/plezy-tv` via the `gh` CLI (invoked through `.agents/skills/plezy-tv-dev/scripts/env.sh gh`). See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Uses the five default canonical triage labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context layout (`GLOSSARY.md` and `docs/adr/` at the repo root). See `docs/agents/domain.md`.

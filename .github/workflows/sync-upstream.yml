@@ -1,0 +1,453 @@
+name: Sync Upstream (edde746/plezy)
+
+on:
+  schedule:
+    # Run every 6 hours (offset from :00 to avoid top-of-hour queue congestion).
+    # Note: GitHub Actions only runs scheduled workflows on the repo default branch
+    # (`live-tv-revamp` on this fork).
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Merge and verify without pushing or triggering builds
+        default: false
+        type: boolean
+      trigger_build:
+        description: Trigger Windows & Firestick builds after pushing a clean merge
+        default: true
+        type: boolean
+
+concurrency:
+  group: sync-upstream-live-tv-revamp
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_REPO: "edde746/plezy"
+  UPSTREAM_BRANCH: "main"
+  TARGET_BRANCH: "live-tv-revamp"
+
+jobs:
+  sync-upstream:
+    name: Sync edde746/plezy into live-tv-revamp
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+      actions: write
+    steps:
+      - name: Checkout live-tv-revamp
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ env.TARGET_BRANCH }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fetch upstream and sync mirror main branch
+        id: fetch
+        env:
+          GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN || github.token }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        run: |
+          set -euo pipefail
+
+          git remote add upstream "https://github.com/${UPSTREAM_REPO}.git"
+          git fetch --no-tags upstream "${UPSTREAM_BRANCH}:refs/remotes/upstream/${UPSTREAM_BRANCH}"
+
+          UPSTREAM_SHA="$(git rev-parse "refs/remotes/upstream/${UPSTREAM_BRANCH}")"
+          UPSTREAM_SHORT="${UPSTREAM_SHA:0:9}"
+          echo "upstream_sha=${UPSTREAM_SHA}" >> "$GITHUB_OUTPUT"
+          echo "upstream_short=${UPSTREAM_SHORT}" >> "$GITHUB_OUTPUT"
+
+          # Keep `main` fast-forwarded as a clean mirror of upstream `edde746/plezy:main`.
+          # GitHub's native merge-upstream endpoint handles upstream `.github/workflows/`
+          # updates even when running with the default GITHUB_TOKEN.
+          if [[ "$DRY_RUN" != "true" ]]; then
+            if gh api "repos/${GITHUB_REPOSITORY}/merge-upstream" \
+              -X POST \
+              -f "branch=${UPSTREAM_BRANCH}" >/dev/null 2>&1; then
+              echo "Synced origin/${UPSTREAM_BRANCH} via GitHub merge-upstream API."
+            else
+              echo "::warning::Could not fast-forward origin/${UPSTREAM_BRANCH} via merge-upstream API; continuing with ${TARGET_BRANCH} sync."
+            fi
+          fi
+
+          if git merge-base --is-ancestor "refs/remotes/upstream/${UPSTREAM_BRANCH}" HEAD; then
+            echo "has_updates=false" >> "$GITHUB_OUTPUT"
+            echo "${TARGET_BRANCH} is already up to date with ${UPSTREAM_REPO}@${UPSTREAM_SHORT}."
+            exit 0
+          fi
+
+          COMMIT_COUNT="$(git rev-list --count "HEAD..refs/remotes/upstream/${UPSTREAM_BRANCH}")"
+          echo "has_updates=true" >> "$GITHUB_OUTPUT"
+          echo "commit_count=${COMMIT_COUNT}" >> "$GITHUB_OUTPUT"
+          echo "Found ${COMMIT_COUNT} new upstream commit(s) up to ${UPSTREAM_SHORT}:"
+          git log --oneline -n 30 "HEAD..refs/remotes/upstream/${UPSTREAM_BRANCH}"
+
+          # Persist commit list for summaries and tracking issues.
+          git log --format="- \`%h\` %s" -n 30 "HEAD..refs/remotes/upstream/${UPSTREAM_BRANCH}" > /tmp/upstream_commits.md
+
+      - name: Close stale sync issue when already up to date
+        if: steps.fetch.outputs.has_updates == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+          UPSTREAM_SHORT: ${{ steps.fetch.outputs.upstream_short }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$DRY_RUN" != "true" ]]; then
+            OPEN_ISSUE="$(gh issue list \
+              --repo "$GITHUB_REPOSITORY" \
+              --state open \
+              --label "upstream-sync" \
+              --json number \
+              --jq '.[0].number // empty' 2>/dev/null || true)"
+
+            if [[ -n "$OPEN_ISSUE" ]]; then
+              gh issue close "$OPEN_ISSUE" \
+                --repo "$GITHUB_REPOSITORY" \
+                --comment "\`${TARGET_BRANCH}\` is now up to date with \`${UPSTREAM_REPO}@${UPSTREAM_SHORT}\` (verified by [workflow run](https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})). Closing automatically." || true
+            fi
+          fi
+
+          {
+            echo "### Upstream Sync: Up to date"
+            echo ""
+            echo "\`${TARGET_BRANCH}\` already contains \`${UPSTREAM_REPO}@${UPSTREAM_SHORT}\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Attempt clean merge of upstream/main into live-tv-revamp
+        id: merge
+        if: steps.fetch.outputs.has_updates == 'true'
+        run: |
+          set -euo pipefail
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          UPSTREAM_SHORT="${{ steps.fetch.outputs.upstream_short }}"
+          COMMIT_COUNT="${{ steps.fetch.outputs.commit_count }}"
+
+          set +e
+          git merge --no-ff --no-edit \
+            -m "chore(sync): merge upstream ${UPSTREAM_REPO} (${UPSTREAM_SHORT})" \
+            -m "Automated sync of ${COMMIT_COUNT} commit(s) from ${UPSTREAM_REPO}@${UPSTREAM_BRANCH} while preserving Plezy TV modifications on ${TARGET_BRANCH}." \
+            "refs/remotes/upstream/${UPSTREAM_BRANCH}"
+          MERGE_EXIT=$?
+          set -e
+
+          if [[ "$MERGE_EXIT" -ne 0 ]]; then
+            git diff --name-only --diff-filter=U > /tmp/conflict_files.txt || true
+            git merge --abort || true
+            echo "status=conflict" >> "$GITHUB_OUTPUT"
+            echo "::error::Merge conflicts detected while merging ${UPSTREAM_REPO}@${UPSTREAM_SHORT} into ${TARGET_BRANCH}."
+            cat /tmp/conflict_files.txt
+            exit 0
+          fi
+
+          MERGE_SHA="$(git rev-parse HEAD)"
+          MERGE_SHORT="${MERGE_SHA:0:9}"
+          echo "status=clean" >> "$GITHUB_OUTPUT"
+          echo "merge_sha=${MERGE_SHA}" >> "$GITHUB_OUTPUT"
+          echo "merge_short=${MERGE_SHORT}" >> "$GITHUB_OUTPUT"
+
+          # Detect whether the merge touched workflow definitions (which require a PAT
+          # with `workflow` scope rather than the default GITHUB_TOKEN to push).
+          if git diff --name-only HEAD~1..HEAD -- .github/workflows/ | grep -q .; then
+            git diff --name-only HEAD~1..HEAD -- .github/workflows/ > /tmp/workflow_changes.txt
+            echo "touches_workflows=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "touches_workflows=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          # Match the Flutter SDK version declared in the merged build workflow.
+          FLUTTER_VER="$(sed -nE 's/^[[:space:]]*FLUTTER_VERSION:[[:space:]]*"?([^"[:space:]]+)"?.*$/\1/p' .github/workflows/plezy-tv-builds.yml | head -n 1)"
+          if [[ -z "$FLUTTER_VER" ]]; then
+            FLUTTER_VER="3.47.1"
+          fi
+          echo "flutter_version=${FLUTTER_VER}" >> "$GITHUB_OUTPUT"
+          echo "Clean merge created at ${MERGE_SHORT} (Flutter ${FLUTTER_VER})."
+
+      - name: Setup Flutter for pre-push verification
+        if: steps.merge.outputs.status == 'clean'
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: "stable"
+          flutter-version: ${{ steps.merge.outputs.flutter_version }}
+          cache: true
+          pub-cache: false
+
+      - name: Cache Pub dependencies
+        if: steps.merge.outputs.status == 'clean'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.pub-cache
+          key: plezy-tv-verify-pub-${{ hashFiles('pubspec.yaml', 'pubspec.lock') }}
+
+      - name: Verify merged tree (format, analyzer, Live TV tests & quality guards)
+        id: verify
+        if: steps.merge.outputs.status == 'clean'
+        run: |
+          set -euo pipefail
+
+          run_check() {
+            local label="$1"
+            shift
+            echo "=== Running: ${label} ==="
+            if ! "$@"; then
+              echo "failed_step=${label}" >> "$GITHUB_OUTPUT"
+              echo "status=failed" >> "$GITHUB_OUTPUT"
+              return 1
+            fi
+          }
+
+          if run_check "flutter pub get" flutter pub get --enforce-lockfile --no-example \
+            && run_check "dart format (Live TV & updater)" dart format --output=none --set-exit-if-changed \
+              lib/models/livetv_program.dart \
+              lib/models/livetv_guide \
+              lib/services/livetv \
+              lib/services/update_service.dart \
+              lib/utils/update_dialog.dart \
+              lib/screens/livetv/tv_guide \
+              test/screens/livetv/tv_guide \
+              test/services/update_service_test.dart \
+              test/mpv/player_android_video_rect_test.dart \
+            && run_check "dart analyze (Live TV & video rect)" dart analyze \
+              lib/models/livetv_program.dart \
+              lib/models/livetv_guide \
+              lib/services/livetv \
+              lib/services/update_service.dart \
+              lib/utils/update_dialog.dart \
+              lib/screens/livetv/tv_guide \
+              lib/navigation/profile_session_screen.dart \
+              test/screens/livetv/tv_guide \
+              test/services/update_service_test.dart \
+              test/mpv/player_android_video_rect_test.dart \
+            && run_check "flutter test (Live TV, updater & video rect)" flutter test --no-pub \
+              test/screens/livetv/tv_guide \
+              test/services/update_service_test.dart \
+              test/mpv/player_android_video_rect_test.dart \
+            && run_check "translations hygiene" python3 scripts/checks/clean_translations.py --check --strict \
+            && run_check "hardcoded strings guard" python3 scripts/checks/check_hardcoded_strings.py \
+            && run_check "user-facing errors guard" python3 scripts/checks/check_user_facing_errors.py \
+            && run_check "icon consistency guard" dart run scripts/checks/check_icon_consistency.dart \
+            && run_check "CI security & workflow guards" bash scripts/ci_guard_checks.sh; then
+            echo "status=passed" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Pre-push verification failed; live-tv-revamp was NOT updated."
+          fi
+
+      - name: Push verified merge and trigger Plezy TV builds
+        id: push
+        if: steps.verify.outputs.status == 'passed'
+        env:
+          HAS_CUSTOM_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN != '' }}
+          PUSH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN || github.token }}
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+          TRIGGER_BUILD: ${{ github.event_name != 'workflow_dispatch' || inputs.trigger_build }}
+          TOUCHES_WORKFLOWS: ${{ steps.merge.outputs.touches_workflows }}
+          MERGE_SHORT: ${{ steps.merge.outputs.merge_short }}
+          UPSTREAM_SHORT: ${{ steps.fetch.outputs.upstream_short }}
+          COMMIT_COUNT: ${{ steps.fetch.outputs.commit_count }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$DRY_RUN" == "true" ]]; then
+            echo "status=dry_run" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Upstream Sync: Dry Run Passed"
+              echo ""
+              echo "Cleanly merged and verified **${COMMIT_COUNT}** commit(s) from \`${UPSTREAM_REPO}@${UPSTREAM_SHORT}\` into \`${TARGET_BRANCH}\` (not pushed because \`dry_run=true\`)."
+              echo ""
+              cat /tmp/upstream_commits.md
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # GITHUB_TOKEN cannot push commits that modify `.github/workflows/*` files.
+          # Catch this before pushing so we report a clear remediation issue instead of an obscure git error.
+          if [[ "$TOUCHES_WORKFLOWS" == "true" && "$HAS_CUSTOM_TOKEN" != "true" ]]; then
+            echo "status=workflow_permission_required" >> "$GITHUB_OUTPUT"
+            echo "::error::Upstream commits modified .github/workflows/* which GITHUB_TOKEN cannot push without a UPSTREAM_SYNC_TOKEN secret."
+            exit 0
+          fi
+
+          # Authenticate only this push without writing any credentials into .git/config.
+          ASKPASS_SCRIPT="$(mktemp)"
+          trap 'rm -f "$ASKPASS_SCRIPT"' EXIT
+          cat > "$ASKPASS_SCRIPT" <<'EOF'
+          #!/usr/bin/env bash
+          case "$1" in
+            *Username*) printf '%s\n' "x-access-token" ;;
+            *Password*) printf '%s\n' "$PUSH_TOKEN" ;;
+          esac
+          EOF
+          chmod 700 "$ASKPASS_SCRIPT"
+
+          GIT_TERMINAL_PROMPT=0 GIT_ASKPASS="$ASKPASS_SCRIPT" \
+            git push origin "HEAD:refs/heads/${TARGET_BRANCH}"
+
+          echo "status=pushed" >> "$GITHUB_OUTPUT"
+
+          # Pushes using a PAT automatically trigger `plezy-tv-builds.yml` via `on: push`.
+          # Pushes using the default GITHUB_TOKEN suppress `on: push` triggers, so dispatch
+          # `plezy-tv-builds.yml` explicitly (`workflow_dispatch` is exempt with `actions: write`).
+          BUILD_NOTE="Triggered automatically by push event."
+          if [[ "$TRIGGER_BUILD" == "true" && "$HAS_CUSTOM_TOKEN" != "true" ]]; then
+            gh workflow run plezy-tv-builds.yml \
+              --repo "$GITHUB_REPOSITORY" \
+              --ref "$TARGET_BRANCH" \
+              -f build_windows=true \
+              -f build_android=true
+            BUILD_NOTE="Dispatched \`plezy-tv-builds.yml\` for \`${TARGET_BRANCH}\`."
+          elif [[ "$TRIGGER_BUILD" != "true" ]]; then
+            BUILD_NOTE="Skipped build dispatch (\`trigger_build=false\`)."
+          fi
+
+          # Auto-close any previously opened upstream-sync issue now that sync succeeded.
+          OPEN_ISSUE="$(gh issue list \
+            --repo "$GITHUB_REPOSITORY" \
+            --state open \
+            --label "upstream-sync" \
+            --json number \
+            --jq '.[0].number // empty' 2>/dev/null || true)"
+          if [[ -n "$OPEN_ISSUE" ]]; then
+            gh issue close "$OPEN_ISSUE" \
+              --repo "$GITHUB_REPOSITORY" \
+              --comment "Successfully merged \`${UPSTREAM_REPO}@${UPSTREAM_SHORT}\` into \`${TARGET_BRANCH}\` at \`${MERGE_SHORT}\` ([workflow run](https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})). Closing automatically." || true
+          fi
+
+          {
+            echo "### Upstream Sync: Merged & Pushed"
+            echo ""
+            echo "- **Upstream**: \`${UPSTREAM_REPO}@${UPSTREAM_SHORT}\` (${COMMIT_COUNT} commit(s))"
+            echo "- **Target**: \`${TARGET_BRANCH}\` → \`${MERGE_SHORT}\`"
+            echo "- **Builds**: ${BUILD_NOTE}"
+            echo ""
+            echo "#### Included upstream commits"
+            cat /tmp/upstream_commits.md
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Report sync issue and fail when manual intervention is needed
+        if: >
+          steps.merge.outputs.status == 'conflict' ||
+          steps.verify.outputs.status == 'failed' ||
+          steps.push.outputs.status == 'workflow_permission_required'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MERGE_STATUS: ${{ steps.merge.outputs.status }}
+          VERIFY_STATUS: ${{ steps.verify.outputs.status }}
+          VERIFY_FAILED_STEP: ${{ steps.verify.outputs.failed_step }}
+          PUSH_STATUS: ${{ steps.push.outputs.status }}
+          UPSTREAM_SHORT: ${{ steps.fetch.outputs.upstream_short }}
+          COMMIT_COUNT: ${{ steps.fetch.outputs.commit_count }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        run: |
+          set -euo pipefail
+
+          RUN_URL="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          COMMITS_MD="$(cat /tmp/upstream_commits.md)"
+
+          if [[ "$MERGE_STATUS" == "conflict" ]]; then
+            TITLE="Upstream sync conflict with ${UPSTREAM_REPO}"
+            CONFLICTS="$(sed 's/^/- `/' /tmp/conflict_files.txt | sed 's/$/`/')"
+            REASON_BLOCK=$(cat <<EOF
+          Automatic merge of **${COMMIT_COUNT}** upstream commit(s) from \`${UPSTREAM_REPO}@${UPSTREAM_SHORT}\` into \`${TARGET_BRANCH}\` hit merge conflicts. \`${TARGET_BRANCH}\` was **not modified**.
+
+          ### Conflicting files
+          ${CONFLICTS}
+
+          ### How to resolve locally
+          \`\`\`bash
+          git fetch upstream
+          git checkout ${UPSTREAM_BRANCH} && git merge --ff-only upstream/${UPSTREAM_BRANCH}
+          git checkout ${TARGET_BRANCH} && git merge ${UPSTREAM_BRANCH}
+          # Resolve conflicts, run verification, commit, and push:
+          git push origin ${TARGET_BRANCH}
+          \`\`\`
+          EOF
+          )
+          elif [[ "$VERIFY_STATUS" == "failed" ]]; then
+            TITLE="Upstream sync verification failed for ${UPSTREAM_REPO}"
+            REASON_BLOCK=$(cat <<EOF
+          \`${UPSTREAM_REPO}@${UPSTREAM_SHORT}\` (${COMMIT_COUNT} commit(s)) merged cleanly into \`${TARGET_BRANCH}\`, but pre-push verification failed at **${VERIFY_FAILED_STEP:-verification}**. \`${TARGET_BRANCH}\` was **not updated**.
+
+          ### How to reproduce and fix locally
+          \`\`\`bash
+          git fetch upstream
+          git checkout ${UPSTREAM_BRANCH} && git merge --ff-only upstream/${UPSTREAM_BRANCH}
+          git checkout ${TARGET_BRANCH} && git merge ${UPSTREAM_BRANCH}
+          # Fix the failing check (${VERIFY_FAILED_STEP:-verification}), commit, and push:
+          git push origin ${TARGET_BRANCH}
+          \`\`\`
+          EOF
+          )
+          else
+            TITLE="Upstream sync requires workflow permission for ${UPSTREAM_REPO}"
+            WF_FILES="$(sed 's/^/- `/' /tmp/workflow_changes.txt | sed 's/$/`/')"
+            REASON_BLOCK=$(cat <<EOF
+          \`${UPSTREAM_REPO}@${UPSTREAM_SHORT}\` (${COMMIT_COUNT} commit(s)) merged cleanly and **passed all verification checks**, but GitHub blocks the default \`GITHUB_TOKEN\` from pushing commits that modify \`.github/workflows/*\`. \`${TARGET_BRANCH}\` was **not updated**.
+
+          ### Modified workflow files
+          ${WF_FILES}
+
+          ### Resolution options
+          1. **One-time manual push**:
+             \`\`\`bash
+             git fetch upstream
+             git checkout ${UPSTREAM_BRANCH} && git merge --ff-only upstream/${UPSTREAM_BRANCH}
+             git checkout ${TARGET_BRANCH} && git merge ${UPSTREAM_BRANCH}
+             git push origin ${TARGET_BRANCH}
+             \`\`\`
+          2. **Automate workflow-file syncs permanently**: Add a repository secret named \`UPSTREAM_SYNC_TOKEN\` containing a Personal Access Token with \`repo\` + \`workflow\` scopes (or fine-grained \`Contents\`, \`Workflows\`, and \`Issues\` read/write permissions).
+          EOF
+          )
+          fi
+
+          BODY=$(cat <<EOF
+          ${REASON_BLOCK}
+
+          ### Incoming upstream commits
+          ${COMMITS_MD}
+
+          ---
+          Workflow run: ${RUN_URL}
+          *(This issue updates automatically on subsequent runs and closes automatically once \`${TARGET_BRANCH}\` is synced.)*
+          EOF
+          )
+
+          {
+            echo "### ${TITLE}"
+            echo ""
+            echo "${BODY}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [[ "$DRY_RUN" != "true" ]]; then
+            gh label create "upstream-sync" \
+              --repo "$GITHUB_REPOSITORY" \
+              --color "1D76DB" \
+              --description "Automated upstream sync alerts from edde746/plezy" 2>/dev/null || true
+
+            OPEN_ISSUE="$(gh issue list \
+              --repo "$GITHUB_REPOSITORY" \
+              --state open \
+              --label "upstream-sync" \
+              --json number \
+              --jq '.[0].number // empty' 2>/dev/null || true)"
+
+            if [[ -n "$OPEN_ISSUE" ]]; then
+              gh issue edit "$OPEN_ISSUE" \
+                --repo "$GITHUB_REPOSITORY" \
+                --title "$TITLE" \
+                --body "$BODY" || true
+            else
+              gh issue create \
+                --repo "$GITHUB_REPOSITORY" \
+                --label "upstream-sync" \
+                --title "$TITLE" \
+                --body "$BODY" || true
+            fi
+          fi
+
+          exit 1
