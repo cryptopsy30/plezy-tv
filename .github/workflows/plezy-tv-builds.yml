@@ -127,26 +127,8 @@ jobs:
           path: build/windows/x64/_deps
           key: plezy-tv-windows-native-x64-${{ hashFiles('windows/CMakeLists.txt', 'mpv-build.lock.json') }}
 
-      # windows-2025 removed standalone unzip.exe from the default runner PATH,
-      # while subosito/flutter-action invokes setup.sh under Git Bash with
-      # `--noprofile --norc` and shells out to `unzip`. Appending Git's usr\bin
-      # makes unzip.exe available on PATH before Setup Flutter runs.
-      - name: Add Git usr\bin to PATH for unzip
-        shell: pwsh
-        run: |
-          $gitUsrBin = "C:\Program Files\Git\usr\bin"
-          if (-not (Test-Path (Join-Path $gitUsrBin "unzip.exe"))) {
-            throw "Expected unzip.exe under $gitUsrBin"
-          }
-          $gitUsrBin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
-
-      - name: Setup Flutter
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
-        with:
-          channel: "stable"
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          cache: true
-          pub-cache: false
+      - name: Set up Flutter from its pinned commit
+        uses: ./.github/actions/setup-flutter-git
 
       - name: Cache Pub dependencies
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -240,7 +222,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.m2/repository/org/robolectric/android-all-instrumented
-          key: plezy-tv-android-robolectric-v1-${{ hashFiles('android/app/build.gradle.kts') }}
+          key: plezy-tv-android-robolectric-v2-${{ hashFiles('android/app/build.gradle.kts') }}
 
       - name: Install dependencies
         run: flutter pub get --enforce-lockfile --no-example
@@ -248,24 +230,23 @@ jobs:
       - name: Configure Android local properties
         run: printf 'flutter.sdk=%s\nsdk.dir=%s\n' "$FLUTTER_ROOT" "$ANDROID_HOME" > android/local.properties
 
-      # Robolectric 4.16.1's runtime MavenArtifactFetcher fetches android-all-instrumented
-      # JARs over raw Java HttpURLConnection without retries or custom User-Agent headers,
-      # which fails intermittently on shared GitHub Actions runner IPs when tests span
-      # multiple @Config(sdk = [...]) levels (SDK 25, 28, 32, 34, and default targetSdk 36).
-      # Pre-fetch and SHA-512-verify all required SDK JARs with curl retries into the
-      # cached Maven directory and stage a flat offline directory for LocalDependencyResolver.
+      # Robolectric 4.16.1's MavenArtifactFetcher short-circuits immediately with zero
+      # network calls whenever `~/.m2/repository/org/robolectric/android-all-instrumented/<ver>/...jar`
+      # already exists. Pre-fetch and SHA-512-verify every SDK level used across unit
+      # tests (SDKs 25, 28, 32, 33, 34, compileSdk 35, and targetSdk 36) with curl retries.
       - name: Prefetch Robolectric android-all SDK JARs
         run: |
           set -euo pipefail
           M2_BASE="$HOME/.m2/repository/org/robolectric/android-all-instrumented"
-          OFFLINE_DIR="$RUNNER_TEMP/robolectric-offline"
-          mkdir -p "$M2_BASE" "$OFFLINE_DIR"
+          mkdir -p "$M2_BASE"
 
           declare -A SDK_ARS=(
             ["7.1.0_r7-robolectric-r1-i7"]="3abd7f424180c3881b6c909582a8db52999d320e55bda767f5b0f08b7617ed038084d61a77a012285357920e21a47859e93f7158485a8fc812165b670a24fa29"
             ["9-robolectric-4913185-2-i7"]="24687b9ea919eb20f5e27e47274f2aa711e98eb332d4769d34044a3b4952a71393831d0a3f61ba726dc8fe220673a76138c11a0716f304999e5b029146fe88eb"
             ["12.1-robolectric-8229987-i7"]="747d403cd1e80a898a9ffb917920ce094216312b3dabaa312410e100647102b4141d2fbd1efca32251308e713fd69dca72c0971f93f7d6f1247d19a13cbac4ef"
+            ["13-robolectric-9030017-i7"]="0ffcb15c867dcfd87e57b6eef601067de84d23db0e818f8ea8a6035745482a144e91eb65a7f532dd9614ce27eba67204b117b7185058c2aac074dcb26e62acc9"
             ["14-robolectric-10818077-i7"]="7cdc0b1306e7865f1acd25a363073149654caee5b8e278c5ae37ff4724185724eff39f0b0111800b521e640bb28698d9d2e655134a801569a0f07470e7b5f455"
+            ["15-robolectric-13954326-i7"]="5fc64ffccf4788154162686b3966ddd63abea8326542c465e2a7f0129fc92770d0e1e8ddcfabd7f1500e491ec02e3b4104b9e51b61fccd9cf08006c9dc02987c"
             ["16-robolectric-13921718-i7"]="0576318b89abb0a1c9a760a61bb68ccd2d509b33164b8265d6b1fb587a4b7629e1e805b6c7f8fbefab94fc03c8db8100b1d4856a32728803c242d2677aa7ec76"
           )
 
@@ -273,7 +254,9 @@ jobs:
             "7.1.0_r7-robolectric-r1-i7" \
             "9-robolectric-4913185-2-i7" \
             "12.1-robolectric-8229987-i7" \
+            "13-robolectric-9030017-i7" \
             "14-robolectric-10818077-i7" \
+            "15-robolectric-13954326-i7" \
             "16-robolectric-13921718-i7"; do
             expected_sha="${SDK_ARS[$ver]}"
             jar_name="android-all-instrumented-${ver}.jar"
@@ -292,14 +275,10 @@ jobs:
               echo "${expected_sha}  ${tmp_path}" | sha512sum -c -
               mv "$tmp_path" "$jar_path"
             fi
-
-            ln -sf "$jar_path" "${OFFLINE_DIR}/${jar_name}"
           done
 
       - name: Run Android JVM unit tests (PlayerSurfaceHost & manifest contracts)
         working-directory: android
-        env:
-          JAVA_TOOL_OPTIONS: -Drobolectric.offline=true -Drobolectric.dependency.dir=${{ runner.temp }}/robolectric-offline
         run: ./gradlew :app:testDebugUnitTest -x :app:compileFlutterBuildDebug --continue
 
       - name: Configure Android signing (if configured)
