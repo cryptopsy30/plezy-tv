@@ -122,7 +122,29 @@ def validate_workflow_text(workflow_text: str, required_sdks: set[int]) -> list[
                 f"plezy-tv-builds.yml Robolectric SDK_ARS is missing SDK {sdk} (`{expected_ver}`)"
             )
 
-    # 3. Public CI builds must not bake personal RadioDeck URLs/machine IDs.
+    # 3. Android APK installability invariants: full git history for monotonic
+    #    build numbers, unified `--build-number` on every `flutter build apk`
+    #    invocation so universal & split APKs never diverge in versionCode, and
+    #    post-build `apksigner verify` validation.
+    publish_idx = android_block.find("\n  publish-dev-release:")
+    build_android_only = android_block if publish_idx == -1 else android_block[:publish_idx]
+    if "fetch-depth: 0" not in build_android_only:
+        errors.append(
+            "build-android checkout must set `fetch-depth: 0` so monotonic APK `--build-number` values are deterministic"
+        )
+    apk_build_cmds = [
+        line.strip()
+        for line in build_android_only.splitlines()
+        if "flutter build apk" in line
+    ]
+    if not apk_build_cmds or any("--build-number=" not in cmd for cmd in apk_build_cmds):
+        errors.append(
+            "Every `flutter build apk` command in build-android must pass `--build-number=` so universal and split APKs share one upgrade-safe versionCode"
+        )
+    if "apksigner verify" not in build_android_only:
+        errors.append("build-android must verify built APKs with `apksigner verify` before publishing")
+
+    # 4. Public CI builds must not bake personal RadioDeck URLs/machine IDs.
     for forbidden in ("RADIODECK_DEFAULT_URL", "RADIODECK_PLEX_MACHINE_ID"):
         if forbidden in workflow_text:
             errors.append(f"plezy-tv-builds.yml must not reference `{forbidden}` in public CI builds")

@@ -306,9 +306,38 @@ android {
     applicationId = "com.plezy.tv"
     minSdk = 25 // Fire OS 6.x (API 25); the mpv-android AAR shares the same floor
     targetSdk = flutter.targetSdkVersion
-    versionCode = flutter.versionCode
+    // Stay strictly above legacy split-ABI versionCodes (1160 / 2160) so
+    // universal and split APKs always upgrade cleanly in place on Firesticks.
+    val rawVersionCode = flutter.versionCode ?: 1
+    versionCode = if (rawVersionCode < 10000) rawVersionCode + 10000 else rawVersionCode
     versionName = flutter.versionName
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    // FlutterPlugin sets defaultConfig.ndk.abiFilters to all supported Flutter
+    // ABIs (including x86_64) whenever --split-per-abi is off, ignoring
+    // --target-platform and leaking ~45 MiB of third-party x86_64 native libs
+    // without libflutter.so/libapp.so into PlezyTV-universal.apk. Restrict
+    // unsplit builds to the explicitly requested --target-platform ABIs.
+    val isSplitPerAbi = findProperty("split-per-abi")?.toString()?.toBoolean() == true
+    val requestedAbis = findProperty("target-platform")
+      ?.toString()
+      ?.split(",")
+      ?.mapNotNull { platform ->
+        when (platform.trim()) {
+          "android-arm" -> "armeabi-v7a"
+          "android-arm64" -> "arm64-v8a"
+          "android-x86" -> "x86"
+          "android-x64" -> "x86_64"
+          else -> null
+        }
+      }
+      .orEmpty()
+    if (!isSplitPerAbi && requestedAbis.isNotEmpty()) {
+      ndk {
+        abiFilters.clear()
+        abiFilters.addAll(requestedAbis)
+      }
+    }
 
     externalNativeBuild {
       cmake {
@@ -336,7 +365,13 @@ android {
   }
 
   signingConfigs {
+    getByName("debug") {
+      enableV1Signing = true
+      enableV2Signing = true
+    }
     create("release") {
+      enableV1Signing = true
+      enableV2Signing = true
       val keystorePropertiesFile = rootProject.file("key.properties")
       if (keystorePropertiesFile.exists()) {
         val keystoreProperties = Properties()
@@ -404,6 +439,10 @@ android {
 
   packaging {
     jniLibs {
+      // Compress native .so libraries inside the APK (extractNativeLibs="true")
+      // so PlezyTV-universal.apk shrinks from ~222 MiB uncompressed to ~84 MiB
+      // and Fire OS extracts only the single active ABI on 8 GB Fire TV Sticks.
+      useLegacyPackaging = true
       // pickFirst only suppresses the duplicate libc++ merge error; the
       // sourceSets rule below makes the runtime the mpv-android AAR carries
       // (the one libmpv was linked against) win for std::from_chars<float>,

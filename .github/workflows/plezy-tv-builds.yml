@@ -194,6 +194,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Setup Java
         uses: actions/setup-java@03ad4de0992f5dab5e18fcb136590ce7c4a0ac95 # v5
@@ -307,8 +308,65 @@ jobs:
 
       - name: Build Firestick / Android APKs
         run: |
-          flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64 --dart-define=GIT_COMMIT=${{ github.sha }} --dart-define=ENABLE_UPDATE_CHECK=true
-          flutter build apk --release --target-platform android-arm,android-arm64 --dart-define=GIT_COMMIT=${{ github.sha }} --dart-define=ENABLE_UPDATE_CHECK=true
+          set -euo pipefail
+          BUILD_NUMBER=$((10000 + $(git rev-list --count HEAD)))
+          echo "PLEZY_TV_BUILD_NUMBER=${BUILD_NUMBER}" >> "$GITHUB_ENV"
+          echo "Building Firestick / Android APKs with unified versionCode=${BUILD_NUMBER}"
+          flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64 --build-number="$BUILD_NUMBER" --dart-define=GIT_COMMIT=${{ github.sha }} --dart-define=ENABLE_UPDATE_CHECK=true
+          flutter build apk --release --target-platform android-arm,android-arm64 --build-number="$BUILD_NUMBER" --dart-define=GIT_COMMIT=${{ github.sha }} --dart-define=ENABLE_UPDATE_CHECK=true
+
+      - name: Clean up keystore
+        if: always()
+        run: rm -f android/app/upload-keystore.jks android/key.properties
+
+      - name: Verify Firestick APK installability & signature contracts
+        run: |
+          set -euo pipefail
+          BUILD_TOOLS_DIR="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
+          export PATH="$BUILD_TOOLS_DIR:$PATH"
+          APKS=(
+            "build/app/outputs/flutter-apk/app-release.apk"
+            "build/app/outputs/flutter-apk/app-arm64-v8a-release.apk"
+            "build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk"
+          )
+
+          for apk in "${APKS[@]}"; do
+            echo "=== Verifying ${apk} ==="
+            sig_out="$(apksigner verify --verbose --min-sdk-version 25 "$apk")"
+            echo "$sig_out"
+            grep -Fq "Verified using v1 scheme (JAR signing): true" <<< "$sig_out"
+            grep -Fq "Verified using v2 scheme (APK Signature Scheme v2): true" <<< "$sig_out"
+
+            badging="$(aapt2 dump badging "$apk" | head -n 5)"
+            echo "$badging"
+            grep -Fq "versionCode='${PLEZY_TV_BUILD_NUMBER}'" <<< "$badging"
+          done
+
+          python3 - <<'PY'
+          import os
+          import zipfile
+
+          universal = "build/app/outputs/flutter-apk/app-release.apk"
+          size_mib = os.path.getsize(universal) / (1024 * 1024)
+          print(f"Universal APK size: {size_mib:.2f} MiB")
+          if size_mib >= 140.0:
+              raise SystemExit(f"Universal APK is unexpectedly large ({size_mib:.2f} MiB >= 140 MiB); native libs may be uncompressed")
+
+          with zipfile.ZipFile(universal) as zf:
+              lib_entries = [i for i in zf.infolist() if i.filename.startswith("lib/") and i.filename.endswith(".so")]
+              abis = sorted({i.filename.split("/")[1] for i in lib_entries})
+              if abis != ["arm64-v8a", "armeabi-v7a"]:
+                  raise SystemExit(f"Expected universal APK ABIs ['arm64-v8a', 'armeabi-v7a'], found {abis}")
+              for abi in abis:
+                  names = {i.filename.rsplit("/", 1)[-1] for i in lib_entries if i.filename.startswith(f"lib/{abi}/")}
+                  for required in ("libflutter.so", "libapp.so", "libmpv.so"):
+                      if required not in names:
+                          raise SystemExit(f"Missing {required} in universal APK lib/{abi}/")
+              uncompressed = [i.filename for i in lib_entries if i.compress_type != zipfile.ZIP_DEFLATED]
+              if uncompressed:
+                  raise SystemExit(f"Expected DEFLATE-compressed native libs (useLegacyPackaging=true), found uncompressed: {uncompressed[:5]}")
+          print("Universal Firestick APK ABI, compression, and size checks passed.")
+          PY
 
       - name: Upload Firestick / Android APK artifacts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
