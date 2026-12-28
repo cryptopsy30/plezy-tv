@@ -106,6 +106,8 @@ jobs:
           python3 scripts/checks/clean_translations.py --check --strict
           python3 scripts/checks/check_hardcoded_strings.py
           python3 scripts/checks/check_user_facing_errors.py
+          python3 scripts/checks/check_plezy_tv_builds_workflow.py
+          python3 -m unittest scripts/checks/test_check_plezy_tv_builds_workflow.py
           dart run scripts/checks/check_icon_consistency.dart
           bash scripts/ci_guard_checks.sh
 
@@ -279,7 +281,7 @@ jobs:
 
       - name: Run Android JVM unit tests (PlayerSurfaceHost & manifest contracts)
         working-directory: android
-        run: ./gradlew :app:testDebugUnitTest -x :app:compileFlutterBuildDebug --continue
+        run: ./gradlew :app:testDebugUnitTest -x :app:compileFlutterBuildDebug --continue --stacktrace
 
       - name: Configure Android signing (if configured)
         env:

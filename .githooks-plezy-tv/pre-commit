@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ "${SKIP_HOOKS:-}" == "1" ]]; then
+  echo "[pre-commit] skipped (SKIP_HOOKS=1)"
+  exit 0
+fi
+
+GIT_DIR="$(git rev-parse --git-dir)"
+if [[ -f "$GIT_DIR/MERGE_MSG" || -f "$GIT_DIR/MERGE_HEAD" || -f "$GIT_DIR/REVERT_HEAD" ]]; then
+  echo "[pre-commit] skipped (merge/revert in progress)"
+  exit 0
+fi
+
+if git diff --cached --quiet; then
+  echo "[pre-commit] nothing staged — skipping checks"
+  exit 0
+fi
+
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX
+
+ENV_SH="$ROOT/.agents/skills/plezy-tv-dev/scripts/env.sh"
+
+# 1. Check formatting only on staged non-generated Dart files (OOM-safe on 1.9 GB VM).
+staged_dart=()
+while IFS= read -r -d '' f; do
+  if [[ -f "$f" && "$f" == *.dart && "$f" != *.g.dart && "$f" != *.freezed.dart ]]; then
+    staged_dart+=("$f")
+  fi
+done < <(git diff --cached --name-only --diff-filter=ACMR -z)
+
+if (( ${#staged_dart[@]} > 0 )); then
+  echo "[pre-commit] checking dart format on ${#staged_dart[@]} staged file(s)..."
+  "$ENV_SH" dart format --output=none --set-exit-if-changed "${staged_dart[@]}"
+fi
+
+# 2. Fast deterministic Python checks (i18n, hardcoded strings, error hygiene, workflows).
+echo "[pre-commit] running fast Plezy TV quality & workflow checks..."
+python3 scripts/checks/clean_translations.py --check --strict
+python3 scripts/checks/check_hardcoded_strings.py
+python3 scripts/checks/check_user_facing_errors.py
+python3 scripts/checks/check_workflow_action_pins.py
+python3 scripts/checks/check_workflow_security.py
+python3 scripts/checks/check_plezy_tv_builds_workflow.py

@@ -9,9 +9,14 @@ description: >-
 
 # Plezy TV Development & Build Runbook
 
-Always execute Flutter, Dart, and `gh` commands through [env.sh](./scripts/env.sh) so all caches and config stay inside `.tooling/` and work cleanly in the sandbox.
+Always execute Flutter, Dart, Git commits, and `gh` commands through [env.sh](./scripts/env.sh) so caches stay inside `.tooling/`, linked `.worktrees/<branch>` auto-seed `.dart_tool/package_config.json` for offline sandbox analysis/tests, and host Git author identity carries into sandboxed commits.
 
-> **RAM Guardrail (1.9 GB VM):** Run every Dart/Flutter command **serially** — never launch `dart analyze`, `flutter test`, and `build_runner` in parallel.
+> **RAM Guardrail (1.9 GB VM):** Run every Dart/Flutter command **serially** — one `dart analyze`, `flutter test`, or `build_runner` process at a time.
+
+## 0. Search, Worktrees & Pre-Commit Hook
+- **Fast search:** Search with `git grep` or `rg` so `.tooling/` and `.worktrees/` (listed in `.git/info/exclude`) are skipped automatically.
+- **Pre-commit hook:** Install once per clone with `bash scripts/setup_plezy_tv_hooks.sh` (wires `.githooks-plezy-tv/pre-commit` for staged `dart format` + fast Python quality/workflow checks without modifying upstream `.githooks/`).
+- **CI workflow pointers (`.github/workflows/plezy-tv-builds.yml`):** Reuse `.github/actions/setup-flutter-git/action.yml` for Windows Flutter setup, consult `.tooling/flutter/packages/flutter_tools/gradle/src/main/kotlin/FlutterExtension.kt` for effective Android `compileSdkVersion`/`targetSdkVersion`, and validate workflow edits with `python3 scripts/checks/check_plezy_tv_builds_workflow.py`.
 
 ## 1. Targeted Tests (Fast, Low-RAM)
 Run **one test file per invocation** with `--no-pub -j 1` (avoid passing whole directories, which can OOM-kill the Dart resident compiler on this 1.9 GB VM):
