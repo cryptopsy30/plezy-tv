@@ -1,14 +1,18 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
 
+import '../connection/connection.dart';
 import '../connection/connection_registry.dart';
 import '../focus/covered_route_focus_boundary.dart';
 import '../focus/key_event_utils.dart';
 import '../media/ids.dart';
 import '../media/media_server_client.dart';
+import '../models/liveradio/live_radio_models.dart';
 import '../profiles/active_profile_provider.dart';
 import '../profiles/plex_home_service.dart';
 import '../profiles/profile_connection_registry.dart';
@@ -31,6 +35,8 @@ import '../screens/video_player_screen.dart';
 import '../services/api_cache.dart';
 import '../services/agent_control_service.dart';
 import '../services/catalog/catalog_library_matcher.dart';
+import '../services/liveradio/live_radio_discovery_service.dart';
+import '../services/liveradio/live_radio_playback_service.dart';
 import '../services/music/music_playback_service.dart';
 import '../services/music/music_playback_service_impl.dart';
 import '../services/music/music_session_store.dart';
@@ -39,8 +45,10 @@ import '../services/settings_service.dart';
 import '../services/storage_service.dart';
 import '../services/system_shelf_service.dart';
 import '../utils/app_logger.dart';
+import '../utils/platform_detector.dart';
 import '../watch_together/providers/watch_together_provider.dart';
 import '../watch_together/watch_together.dart' show WatchNoticeListener;
+import '../widgets/liveradio/live_radio_mini_player.dart';
 import '../widgets/music/mini_player.dart';
 import '../widgets/agent_control_scope.dart';
 import 'profile_navigation_scope.dart';
@@ -54,6 +62,76 @@ CatalogSourcesProvider _createCatalogSourcesProvider(BuildContext context) {
       profileConnections: context.read<ProfileConnectionRegistry>(),
     ),
   );
+}
+
+String _resolveLiveRadioDeviceName() {
+  if (Platform.isAndroid) {
+    return PlatformDetector.isTV() ? 'Android TV' : 'Android';
+  }
+  if (Platform.isWindows) return 'Windows';
+  if (Platform.isMacOS) return 'macOS';
+  if (Platform.isIOS) return 'iOS';
+  if (Platform.isLinux) return 'Linux';
+  return Platform.operatingSystem;
+}
+
+/// Profile-scoped [LiveRadioDiscoveryService] that keeps candidate server
+/// endpoints synchronized with [MultiServerProvider] and [ConnectionRegistry]
+/// so Live Radio lights up automatically once media servers come online.
+class _BoundLiveRadioDiscoveryService extends LiveRadioDiscoveryService {
+  final MultiServerProvider multiServer;
+  final bool isOfflineMode;
+  StreamSubscription<List<Connection>>? _connectionsSub;
+  List<Connection> _cachedConnections = const [];
+  Set<String> _lastOnlineServerIds = const {};
+
+  _BoundLiveRadioDiscoveryService({
+    required this.multiServer,
+    required ConnectionRegistry? connectionRegistry,
+    required String profileId,
+    required this.isOfflineMode,
+  }) : super(profileId: profileId, deviceName: _resolveLiveRadioDeviceName()) {
+    _lastOnlineServerIds = Set<String>.of(multiServer.onlineServerIds);
+    multiServer.addListener(_handleMultiServerChanged);
+    _connectionsSub = connectionRegistry?.watchConnections().listen(
+      (connections) {
+        _cachedConnections = connections;
+        if (!isOfflineMode) unawaited(refresh());
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        appLogger.w('LiveRadio: connection watch failed', error: error, stackTrace: stackTrace);
+      },
+    );
+    unawaited(
+      updateProfileScope(
+        profileId: profileId,
+        candidateServersProvider: () => LiveRadioCandidateServer.fromMultiServerProvider(
+          multiServer,
+          connections: _cachedConnections.isEmpty ? null : _cachedConnections,
+        ),
+      ),
+    );
+  }
+
+  void _handleMultiServerChanged() {
+    final currentOnline = Set<String>.of(multiServer.onlineServerIds);
+    if (setEquals(currentOnline, _lastOnlineServerIds)) return;
+    _lastOnlineServerIds = currentOnline;
+    if (!isOfflineMode) unawaited(refresh());
+  }
+
+  @override
+  Future<void> refresh() {
+    if (isOfflineMode) return Future<void>.value();
+    return super.refresh();
+  }
+
+  @override
+  void dispose() {
+    multiServer.removeListener(_handleMultiServerChanged);
+    unawaited(_connectionsSub?.cancel());
+    super.dispose();
+  }
 }
 
 /// Root route for an active profile session.
@@ -300,6 +378,21 @@ class _ProfileSessionScreenState extends State<ProfileSessionScreen> {
                       : MusicSessionStore(database: context.read<AppDatabase>(), profileId: activeId),
                 ),
               ),
+              ChangeNotifierProvider<LiveRadioDiscoveryService>(
+                lazy: false,
+                create: (context) => _BoundLiveRadioDiscoveryService(
+                  multiServer: context.read<MultiServerProvider>(),
+                  connectionRegistry: context.read<ConnectionRegistry?>(),
+                  profileId: activeId ?? 'default',
+                  isOfflineMode: widget.isOfflineMode,
+                ),
+              ),
+              ListenableProxyProvider<LiveRadioDiscoveryService, LiveRadioDiscoveryController>(
+                update: (_, service, _) => service,
+              ),
+              ChangeNotifierProvider<LiveRadioPlaybackController>(
+                create: (context) => LiveRadioPlaybackService(discovery: context.read<LiveRadioDiscoveryService>()),
+              ),
               // Per profile: a profile switch disposes of it, which leaves the
               // room and closes the party.
               ChangeNotifierProvider(
@@ -438,6 +531,7 @@ class _ProfileSessionNavigatorState extends State<_ProfileSessionNavigator> {
                       onGenerateRoute: _onGenerateRoute,
                     ),
                     const Positioned.fill(child: MusicMiniPlayerOverlay()),
+                    const Positioned.fill(child: LiveRadioMiniPlayerOverlay()),
                   ],
                 ),
               ),
