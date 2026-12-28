@@ -65,6 +65,7 @@ jobs:
             lib/screens/livetv/tv_guide \
             lib/screens/liveradio \
             lib/widgets/liveradio \
+            test/widgets/liveradio \
             test/services/liveradio \
             test/screens/livetv/tv_guide \
             test/screens/liveradio \
@@ -86,6 +87,7 @@ jobs:
             lib/screens/liveradio \
             lib/widgets/liveradio \
             lib/navigation/profile_session_screen.dart \
+            test/widgets/liveradio \
             test/services/liveradio \
             test/screens/livetv/tv_guide \
             test/screens/liveradio \
@@ -95,6 +97,7 @@ jobs:
       - name: Run Live TV widget, multi-viewport geometry & video rect tests
         run: |
           flutter test --no-pub \
+            test/widgets/liveradio \
             test/services/liveradio \
             test/screens/livetv/tv_guide \
             test/screens/liveradio \

@@ -59,7 +59,12 @@ class MediaControlsManager {
   /// the [MediaServerClient.thumbnailUrl] adapter handles per-backend URL
   /// shape (Plex's `/photo/:/transcode` proxy vs. Jellyfin's
   /// self-authenticated image URL).
-  Future<void> updateMetadata({required MediaItem metadata, MediaServerClient? client, Duration? duration}) async {
+  Future<void> updateMetadata({
+    required MediaItem metadata,
+    MediaServerClient? client,
+    Duration? duration,
+    Future<Uint8List?> Function(String url)? artworkBytesLoader,
+  }) async {
     if (_updatesSuspended) return;
     final generation = ++_metadataGeneration;
 
@@ -86,12 +91,20 @@ class MediaControlsManager {
       // The artwork URL embeds the server token. Linux publishes it verbatim
       // as MPRIS `mpris:artUrl` on the session bus, readable by every process
       // of the user, so hand the plugin the bytes instead: it writes them to a
-      // private runtime file and publishes that file:// URI. The download
-      // must not hold up the title, so the artwork follows in a second update.
-      final artworkUrlForBus = artworkUrl != null && defaultTargetPlatform == TargetPlatform.linux ? null : artworkUrl;
+      // private runtime file and publishes that file:// URI. Callers whose
+      // artwork requires custom auth headers or vector-to-PNG rasterization
+      // (such as RadioDeck SVG logos) also opt into byte publishing via
+      // [artworkBytesLoader] on platforms whose plugin accepts `artwork` bytes.
+      final publishArtworkAsBytes =
+          artworkUrl != null &&
+          (defaultTargetPlatform == TargetPlatform.linux ||
+              (artworkBytesLoader != null && defaultTargetPlatform != TargetPlatform.windows));
+      final artworkUrlForBus = publishArtworkAsBytes ? null : artworkUrl;
       await OsMediaControls.setMetadata(build(artworkUrl: artworkUrlForBus));
-      if (artworkUrl != null && artworkUrlForBus == null) {
-        unawaited(_publishArtworkBytes(artworkUrl, generation, (bytes) => build(artwork: bytes)));
+      if (publishArtworkAsBytes) {
+        unawaited(
+          _publishArtworkBytes(artworkUrl, generation, (bytes) => build(artwork: bytes), loader: artworkBytesLoader),
+        );
       }
 
       appLogger.d('Updated media controls metadata: ${metadata.title}');
@@ -100,9 +113,14 @@ class MediaControlsManager {
     }
   }
 
-  Future<void> _publishArtworkBytes(String url, int generation, MediaMetadata Function(Uint8List bytes) build) async {
+  Future<void> _publishArtworkBytes(
+    String url,
+    int generation,
+    MediaMetadata Function(Uint8List bytes) build, {
+    Future<Uint8List?> Function(String url)? loader,
+  }) async {
     try {
-      final bytes = await _artworkBytesLoader(url);
+      final bytes = await (loader ?? _artworkBytesLoader)(url);
       // A newer update, clear() or suspension owns the session by now.
       if (bytes == null || bytes.isEmpty || generation != _metadataGeneration || _updatesSuspended) return;
       await OsMediaControls.setMetadata(build(bytes));

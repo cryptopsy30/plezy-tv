@@ -15,6 +15,7 @@ import '../media_control_router.dart';
 import '../media_controls_manager.dart';
 import '../music/music_hardware_transport.dart';
 import '../playback_coordinator.dart';
+import 'live_radio_artwork_cache.dart';
 import 'live_radio_discovery_service.dart';
 import 'radio_deck_client.dart';
 
@@ -46,6 +47,7 @@ class LiveRadioPlaybackService extends LiveRadioPlaybackController {
   final MediaControlsManager Function()? _mediaControlsFactory;
   final PlaybackCoordinator _coordinator;
   final LiveRadioPrefsStore _prefsStore;
+  final LiveRadioArtworkCache _artworkCache;
   final Duration _bufferPollInterval;
 
   List<RadioStation> _stations = const [];
@@ -102,10 +104,12 @@ class LiveRadioPlaybackService extends LiveRadioPlaybackController {
     this._mediaControlsFactory = MediaControlsManager.new,
     PlaybackCoordinator? coordinator,
     LiveRadioPrefsStore? prefsStore,
+    LiveRadioArtworkCache? artworkCache,
     this._bufferPollInterval = const Duration(seconds: 10),
   }) : _discovery = discovery,
        _coordinator = coordinator ?? PlaybackCoordinator.instance,
        _prefsStore = prefsStore ?? discovery.prefsStore,
+       _artworkCache = artworkCache ?? LiveRadioArtworkCache.instance,
        _boundBaseUrl = discovery.activeBaseUrl,
        _boundProfileId = discovery.profileId,
        _boundAuthFingerprint = _fingerprintAuth(discovery.authStatus) {
@@ -1077,11 +1081,15 @@ class LiveRadioPlaybackService extends LiveRadioPlaybackController {
       thumbPath: artworkUrl,
     );
 
+    final authHeaders = _discovery.authHeaders;
     unawaited(
       controls.updateMetadata(
         metadata: item,
         client: artworkUrl != null ? _thumbnailClient : null,
         duration: bufferedDuration > Duration.zero ? bufferedDuration : null,
+        artworkBytesLoader: artworkUrl != null
+            ? (url) => _artworkCache.fetchNotificationRasterBytes(url, headers: authHeaders)
+            : null,
       ),
     );
   }

@@ -17,6 +17,7 @@ import 'package:plezy/mpv/player/audio_rendering_mode.dart';
 import 'package:plezy/mpv/player/player.dart';
 import 'package:plezy/mpv/player/player_state.dart';
 import 'package:plezy/mpv/player/player_streams.dart';
+import 'package:plezy/services/liveradio/live_radio_artwork_cache.dart';
 import 'package:plezy/services/liveradio/live_radio_discovery_service.dart';
 import 'package:plezy/services/liveradio/live_radio_playback_service.dart';
 import 'package:plezy/services/media_controls_manager.dart';
@@ -590,6 +591,121 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(playback.stations.map((s) => s.id), ['two-1']);
     });
+
+    test(
+      'publishes authenticated rasterized PNG artwork bytes to Android OS media controls for SVG station logos',
+      () async {
+        const channel = MethodChannel('com.edde746.os_media_controls/methods');
+        final methodCalls = <MethodCall>[];
+        final previousPlatform = debugDefaultTargetPlatformOverride;
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        final artworkPublished = Completer<void>();
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+          call,
+        ) async {
+          methodCalls.add(call);
+          if (call.method == 'setMetadata') {
+            final args = call.arguments as Map<Object?, Object?>?;
+            if (args != null && args['artwork'] != null && !artworkPublished.isCompleted) {
+              artworkPublished.complete();
+            }
+          }
+          return null;
+        });
+        addTearDown(() {
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
+          debugDefaultTargetPlatformOverride = previousPlatform;
+        });
+
+        const chomSvg =
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">'
+            '<rect width="128" height="128" rx="24" fill="#09090B"/>'
+            '<text x="64" y="68" text-anchor="middle" fill="#FFFFFF" font-size="30">CHOM</text>'
+            '</svg>';
+
+        final logoAuthHeaders = <String?>[];
+        final prefs = InMemoryLiveRadioPrefsStore();
+        await prefs.writeCustomUrl('p-art', 'https://radio.example.com');
+        await prefs.writeCustomToken('p-art', 'rd_sess_live');
+
+        http.Client buildMockHttp() => _FakeSseCapableHttpClient((request) async {
+          final path = request.url.path;
+          if (path == '/api/v1/auth/me') {
+            return _jsonStreamResponse({
+              'service': 'radiodeck',
+              'authenticated': true,
+              'requireAuthForListening': true,
+              'timeshiftWindowSeconds': 1800,
+              'userKey': 'plex:u1',
+            });
+          }
+          if (path == '/api/v1/events') {
+            return http.StreamedResponse(const Stream<List<int>>.empty(), 200);
+          }
+          if (path == '/api/v1/stations/chom/tracks') {
+            return _jsonStreamResponse({'stationId': 'chom', 'tracks': []});
+          }
+          if (path == '/api/v1/stations/chom/buffer') {
+            return _jsonStreamResponse({'active': true, 'windowSeconds': 1800, 'bufferedSeconds': 60.0});
+          }
+          if (path == '/api/v1/logos/chom-977-montreal.svg') {
+            logoAuthHeaders.add(request.headers['Authorization']);
+            return http.StreamedResponse(
+              Stream.value(utf8.encode(chomSvg)),
+              200,
+              headers: const {'content-type': 'image/svg+xml'},
+            );
+          }
+          return _jsonStreamResponse({}, statusCode: 404);
+        });
+
+        final discovery = LiveRadioDiscoveryService(
+          profileId: 'p-art',
+          prefsStore: prefs,
+          httpClientFactory: buildMockHttp,
+        );
+        addTearDown(discovery.dispose);
+        await discovery.refresh();
+
+        final artworkCache = LiveRadioArtworkCache(httpClientFactory: buildMockHttp);
+        final playback = LiveRadioPlaybackService(
+          discovery: discovery,
+          coordinator: PlaybackCoordinator.forTesting(),
+          prefsStore: prefs,
+          artworkCache: artworkCache,
+          audioPlayerFactory: _FakeRadioPlayer.new,
+          mediaControlsFactory: MediaControlsManager.new,
+        );
+        addTearDown(playback.dispose);
+
+        const station = RadioStation(
+          id: 'chom',
+          slug: 'chom',
+          name: 'CHOM 97.7',
+          region: 'Montréal',
+          logoUrl: '/api/v1/logos/chom-977-montreal.svg',
+          hlsUrl: '/api/v1/stations/chom/hls/index.m3u8',
+        );
+
+        await playback.tuneStation(station);
+        await artworkPublished.future.timeout(const Duration(seconds: 3));
+
+        expect(logoAuthHeaders, ['Bearer rd_sess_live']);
+
+        final setMetadataArgs = [
+          for (final call in methodCalls)
+            if (call.method == 'setMetadata') call.arguments as Map<Object?, Object?>,
+        ];
+        expect(setMetadataArgs, isNotEmpty);
+        // Never hands an unauthenticated .svg URL to Android's BitmapFactory downloader.
+        expect(setMetadataArgs.map((m) => m['artworkUrl']), everyElement(isNull));
+
+        final publishedBytes = setMetadataArgs.last['artwork'] as Uint8List?;
+        expect(publishedBytes, isNotNull);
+        // PNG magic signature: 89 50 4E 47 0D 0A 1A 0A.
+        expect(publishedBytes!.sublist(0, 8), [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+      },
+    );
   });
 }
 
@@ -620,7 +736,12 @@ class _FakeRadioMediaControls extends MediaControlsManager {
   Stream<MediaControlEvent> get controlEvents => eventsCtrl.stream;
 
   @override
-  Future<void> updateMetadata({required MediaItem metadata, MediaServerClient? client, Duration? duration}) async {
+  Future<void> updateMetadata({
+    required MediaItem metadata,
+    MediaServerClient? client,
+    Duration? duration,
+    Future<Uint8List?> Function(String url)? artworkBytesLoader,
+  }) async {
     final artwork = client != null && metadata.thumbPath != null ? client.thumbnailUrl(metadata.thumbPath!) : null;
     metadataUpdates.add((title: metadata.title ?? '', artist: metadata.trackArtistTitle ?? '', artworkUrl: artwork));
   }
