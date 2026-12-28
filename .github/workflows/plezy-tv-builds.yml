@@ -127,6 +127,19 @@ jobs:
           path: build/windows/x64/_deps
           key: plezy-tv-windows-native-x64-${{ hashFiles('windows/CMakeLists.txt', 'mpv-build.lock.json') }}
 
+      # windows-2025 removed standalone unzip.exe from the default runner PATH,
+      # while subosito/flutter-action invokes setup.sh under Git Bash with
+      # `--noprofile --norc` and shells out to `unzip`. Appending Git's usr\bin
+      # makes unzip.exe available on PATH before Setup Flutter runs.
+      - name: Add Git usr\bin to PATH for unzip
+        shell: pwsh
+        run: |
+          $gitUsrBin = "C:\Program Files\Git\usr\bin"
+          if (-not (Test-Path (Join-Path $gitUsrBin "unzip.exe"))) {
+            throw "Expected unzip.exe under $gitUsrBin"
+          }
+          $gitUsrBin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
       - name: Setup Flutter
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
@@ -153,7 +166,7 @@ jobs:
 
       - name: Build Windows x64 Release
         shell: pwsh
-        run: flutter build windows --release --dart-define=GIT_COMMIT=${{ github.sha }} --dart-define=ENABLE_UPDATE_CHECK=true --dart-define=RADIODECK_DEFAULT_URL=${{ vars.RADIODECK_DEFAULT_URL }} --dart-define=RADIODECK_PLEX_MACHINE_ID=${{ vars.RADIODECK_PLEX_MACHINE_ID }}
+        run: flutter build windows --release --dart-define=GIT_COMMIT=${{ github.sha }} --dart-define=ENABLE_UPDATE_CHECK=true
 
       - name: Package portable Windows zip
         shell: pwsh
@@ -223,14 +236,70 @@ jobs:
             ~/.gradle/wrapper
           key: plezy-tv-android-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
 
+      - name: Cache Robolectric SDK JARs
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented
+          key: plezy-tv-android-robolectric-v1-${{ hashFiles('android/app/build.gradle.kts') }}
+
       - name: Install dependencies
         run: flutter pub get --enforce-lockfile --no-example
 
       - name: Configure Android local properties
         run: printf 'flutter.sdk=%s\nsdk.dir=%s\n' "$FLUTTER_ROOT" "$ANDROID_HOME" > android/local.properties
 
+      # Robolectric 4.16.1's runtime MavenArtifactFetcher fetches android-all-instrumented
+      # JARs over raw Java HttpURLConnection without retries or custom User-Agent headers,
+      # which fails intermittently on shared GitHub Actions runner IPs when tests span
+      # multiple @Config(sdk = [...]) levels (SDK 25, 28, 32, 34, and default targetSdk 36).
+      # Pre-fetch and SHA-512-verify all required SDK JARs with curl retries into the
+      # cached Maven directory and stage a flat offline directory for LocalDependencyResolver.
+      - name: Prefetch Robolectric android-all SDK JARs
+        run: |
+          set -euo pipefail
+          M2_BASE="$HOME/.m2/repository/org/robolectric/android-all-instrumented"
+          OFFLINE_DIR="$RUNNER_TEMP/robolectric-offline"
+          mkdir -p "$M2_BASE" "$OFFLINE_DIR"
+
+          declare -A SDK_ARS=(
+            ["7.1.0_r7-robolectric-r1-i7"]="3abd7f424180c3881b6c909582a8db52999d320e55bda767f5b0f08b7617ed038084d61a77a012285357920e21a47859e93f7158485a8fc812165b670a24fa29"
+            ["9-robolectric-4913185-2-i7"]="24687b9ea919eb20f5e27e47274f2aa711e98eb332d4769d34044a3b4952a71393831d0a3f61ba726dc8fe220673a76138c11a0716f304999e5b029146fe88eb"
+            ["12.1-robolectric-8229987-i7"]="747d403cd1e80a898a9ffb917920ce094216312b3dabaa312410e100647102b4141d2fbd1efca32251308e713fd69dca72c0971f93f7d6f1247d19a13cbac4ef"
+            ["14-robolectric-10818077-i7"]="7cdc0b1306e7865f1acd25a363073149654caee5b8e278c5ae37ff4724185724eff39f0b0111800b521e640bb28698d9d2e655134a801569a0f07470e7b5f455"
+            ["16-robolectric-13921718-i7"]="0576318b89abb0a1c9a760a61bb68ccd2d509b33164b8265d6b1fb587a4b7629e1e805b6c7f8fbefab94fc03c8db8100b1d4856a32728803c242d2677aa7ec76"
+          )
+
+          for ver in \
+            "7.1.0_r7-robolectric-r1-i7" \
+            "9-robolectric-4913185-2-i7" \
+            "12.1-robolectric-8229987-i7" \
+            "14-robolectric-10818077-i7" \
+            "16-robolectric-13921718-i7"; do
+            expected_sha="${SDK_ARS[$ver]}"
+            jar_name="android-all-instrumented-${ver}.jar"
+            jar_dir="${M2_BASE}/${ver}"
+            jar_path="${jar_dir}/${jar_name}"
+            mkdir -p "$jar_dir"
+
+            if [[ -f "$jar_path" ]] && echo "${expected_sha}  ${jar_path}" | sha512sum -c --status; then
+              echo "Verified cached Robolectric SDK: ${jar_name}"
+            else
+              url="https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/${ver}/${jar_name}"
+              echo "Downloading Robolectric SDK: ${jar_name}"
+              tmp_path="${jar_path}.tmp"
+              rm -f "$tmp_path"
+              curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 "$url" -o "$tmp_path"
+              echo "${expected_sha}  ${tmp_path}" | sha512sum -c -
+              mv "$tmp_path" "$jar_path"
+            fi
+
+            ln -sf "$jar_path" "${OFFLINE_DIR}/${jar_name}"
+          done
+
       - name: Run Android JVM unit tests (PlayerSurfaceHost & manifest contracts)
         working-directory: android
+        env:
+          JAVA_TOOL_OPTIONS: -Drobolectric.offline=true -Drobolectric.dependency.dir=${{ runner.temp }}/robolectric-offline
         run: ./gradlew :app:testDebugUnitTest -x :app:compileFlutterBuildDebug --continue
 
       - name: Configure Android signing (if configured)
@@ -254,8 +323,8 @@ jobs:
 
       - name: Build Firestick / Android APKs
         run: |
-          flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64 --dart-define=GIT_COMMIT=${{ github.sha }} --dart-define=ENABLE_UPDATE_CHECK=true --dart-define=RADIODECK_DEFAULT_URL=${{ vars.RADIODECK_DEFAULT_URL }} --dart-define=RADIODECK_PLEX_MACHINE_ID=${{ vars.RADIODECK_PLEX_MACHINE_ID }}
-          flutter build apk --release --target-platform android-arm,android-arm64 --dart-define=GIT_COMMIT=${{ github.sha }} --dart-define=ENABLE_UPDATE_CHECK=true --dart-define=RADIODECK_DEFAULT_URL=${{ vars.RADIODECK_DEFAULT_URL }} --dart-define=RADIODECK_PLEX_MACHINE_ID=${{ vars.RADIODECK_PLEX_MACHINE_ID }}
+          flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64 --dart-define=GIT_COMMIT=${{ github.sha }} --dart-define=ENABLE_UPDATE_CHECK=true
+          flutter build apk --release --target-platform android-arm,android-arm64 --dart-define=GIT_COMMIT=${{ github.sha }} --dart-define=ENABLE_UPDATE_CHECK=true
 
       - name: Upload Firestick / Android APK artifacts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
