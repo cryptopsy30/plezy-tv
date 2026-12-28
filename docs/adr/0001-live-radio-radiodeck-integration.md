@@ -1,0 +1,17 @@
+# Integrate Live Radio via RadioDeck on the Persistent Audio Core with 3-Tier Zero-Config Discovery
+
+Plezy TV integrates RadioDeck-backed **Live Radio** as a distinct top-level navigation section (`NavigationTabId.liveRadio`, positioned below **Live TV**) running on Plezy's persistent audio-only player (`Player.audio()` over `com.plezy/mpv_audio_player`) arbitrated by `PlaybackCoordinator`, paired with a 3-tier endpoint discovery and silent Plex session exchange pipeline (`Settings override` -> `radio.<server-domain>` auto-discovery -> build-time `RADIODECK_DEFAULT_URL` gated by `RADIODECK_PLEX_MACHINE_ID` via `POST /api/v1/sessions/plex`).
+
+Separating Live Radio from the video-surface `LiveTvGuideShell` keeps audio-only listening alive across library browsing, backgrounding, and OS MediaSession transport without holding a native video texture, display-mode hint, or Plex DVR tuner, while `PlaybackCoordinator` guarantees mutual exclusion among video/Live TV, Plex Music, and Live Radio sessions. Resolving RadioDeck endpoints automatically from existing connected media servers (or a machine-ID-gated build default) and exchanging the user's existing Plex server token for a revocable per-user RadioDeck bearer session eliminates manual URL/token onboarding across Fire TV Stick remotes while keeping per-profile server-side Favorites isolated and preventing third-party users of the APK from probing or authenticating against a private RadioDeck deployment.
+
+## Considered Options
+
+- **Embed radio stations as synthetic EPG rows or an overlay inside `LiveTvGuideShell`**: Rejected because `LiveTvGuideShell` owns a route-scoped video `Player` (`com.plezy/mpv_player`), transparent cutout chrome, and single-tuner lifecycle semantics (`reportTimeline(state: 'stopped')`), whereas radio stations have rolling HLS timeshift buffers, real-time SSE track logs, no EPG schedule grid, and must continue playing when the user navigates away from the radio screen.
+- **Require manual RadioDeck server registration in `ConnectionRegistry`**: Rejected as the primary path because entering URLs and API tokens on a Fire TV D-pad remote for every household device and profile creates unnecessary friction when users are already authenticated against a co-hosted Plex or MediaBrowser domain; a profile-scoped Settings override remains available as Tier 1 for custom deployments.
+- **Bake a static shared `API_TOKEN` into client builds**: Rejected because a static token embedded in a public APK leaks private stream access to anyone installing the binary and collapses all household members onto a single shared Favorites list.
+
+## Consequences
+
+- `PlaybackCoordinator` arbitrates three mutually exclusive session types: `claimVideo()` tears down both Music and Live Radio audio cores before constructing video; `claimMusic()` tears down Live Radio before opening Music on `com.plezy/mpv_audio_player`; and `claimRadio()` tears down Music and exits/shuts down any active video or Live TV session so DVR tuners and audio focus are released first.
+- Tier 2 auto-discovery only derives `radio.<parent-domain>` from real domain hosts prefixed with `plex.`, `jellyfin.`, `emby.`, or `media.`, explicitly skipping `localhost`, raw IPv4/IPv6 literals, `.plex.direct`, and `plex.tv` relays so local/relay addresses never trigger spurious external probes.
+- Tier 3 build-time defaults (`RADIODECK_DEFAULT_URL`) are inert whenever `RADIODECK_PLEX_MACHINE_ID` is set unless the active profile holds an authenticated Plex connection matching that machine identifier.

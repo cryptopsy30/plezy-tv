@@ -1,23 +1,24 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import '../mpv/mpv.dart';
 import '../utils/app_logger.dart';
 
-/// Stops a playing music session before the video player builds its core.
-///
-/// The music service's audio `Player` lives across screens; the video core is
-/// owned by its screen and may finish retiring after the route is removed.
-/// The video screen calls [claimVideo] at the very start of its player
-/// initialization so a playing music session is fully stopped *and its native
-/// core disposed* before the video core is constructed — the point is that the
-/// outgoing session reports its progress and gives up audio focus, not that
-/// two native cores cannot coexist.
+/// Arbitrates mutually exclusive playback sessions (video/Live TV, Music, and
+/// Live Radio) so outgoing sessions report final progress, release tuners, and
+/// abandon audio focus before a successor constructs its native player core.
 class PlaybackCoordinator {
   PlaybackCoordinator._();
+
+  /// Isolated instance for unit tests that inject a coordinator seam.
+  @visibleForTesting
+  PlaybackCoordinator.forTesting() : this._();
 
   static final PlaybackCoordinator instance = PlaybackCoordinator._();
 
   Future<void> Function()? _stopMusicSession;
+  Future<void> Function()? _stopRadioSession;
 
   Future<void> Function()? _shutdownVideoSession;
   Future<bool> Function()? _exitVideoSession;
@@ -102,37 +103,81 @@ class PlaybackCoordinator {
     if (_stopMusicSession == stopAndDispose) _stopMusicSession = null;
   }
 
+  /// Register the active Live Radio session's teardown. [stopAndDispose] must
+  /// stop playback, clear the OS media session, and dispose the audio `Player`
+  /// before completing.
+  void registerRadioSession({required Future<void> Function() stopAndDispose}) {
+    _stopRadioSession = stopAndDispose;
+  }
+
+  /// Remove [stopAndDispose] if it is the current Live Radio registration so a
+  /// stale unregister never drops a newer replacement session.
+  void unregisterRadioSession(Future<void> Function() stopAndDispose) {
+    if (_stopRadioSession == stopAndDispose) _stopRadioSession = null;
+  }
+
   /// Video playback is about to construct its native core: stop and dispose
-  /// any live music session first. Completes once the audio core is gone.
+  /// any live music or Live Radio session first. Completes once the audio
+  /// cores are gone, without wedging video startup if an audio teardown throws.
   Future<void> claimVideo() async {
-    final stop = _stopMusicSession;
-    if (stop == null) return;
-    try {
-      await stop();
-    } catch (e, st) {
-      // The video player must still be able to start; a wedged audio core
-      // is strictly worse than a leaked stop error.
-      appLogger.w('PlaybackCoordinator: music session teardown failed', error: e, stackTrace: st);
+    final stopMusic = _stopMusicSession;
+    if (stopMusic != null) {
+      try {
+        await stopMusic();
+      } catch (e, st) {
+        appLogger.w('PlaybackCoordinator: music session teardown failed', error: e, stackTrace: st);
+      }
+    }
+    final stopRadio = _stopRadioSession;
+    if (stopRadio != null) {
+      try {
+        await stopRadio();
+      } catch (e, st) {
+        appLogger.w('PlaybackCoordinator: radio session teardown failed', error: e, stackTrace: st);
+      }
     }
   }
 
-  /// Music playback is about to construct its audio core. Nothing to do, and
-  /// deliberately so rather than for lack of a mechanism.
-  ///
-  /// Bounded route exit can expose music UI while video cleanup is still
-  /// retiring, but the two share nothing that has to be serialized: they are
-  /// separate plugin instances on separate channels
-  /// (`com.plezy/mpv_audio_player` vs `com.plezy/mpv_player`), so neither
-  /// contends for `PlayerBase`'s per-channel event-channel owner; on Android
-  /// each holds its own native session, handle and locks; and a retiring video
-  /// core releases audio focus in the synchronous part of its dispose, before
-  /// the teardown thread it leaves running.
-  ///
-  /// Making this await [_videoRetirements] would hand a wedged video teardown
-  /// — the one case where retirement outlives the route by more than a frame —
-  /// the power to stop music from starting at all, which is the bricking the
-  /// per-session native rework exists to prevent.
-  ///
-  /// Kept as a seam so a future reverse teardown has one place to live.
-  Future<void> claimMusic() async {}
+  /// Music playback is about to construct its audio core on
+  /// `com.plezy/mpv_audio_player`. Any active Live Radio session shares that
+  /// audio-only native channel and the OS MediaSession, so stop and dispose it
+  /// first. Video retirement is deliberately not awaited so a wedged video
+  /// teardown cannot block music startup.
+  Future<void> claimMusic() async {
+    final stopRadio = _stopRadioSession;
+    if (stopRadio == null) return;
+    try {
+      await stopRadio();
+    } catch (e, st) {
+      appLogger.w('PlaybackCoordinator: radio session teardown failed', error: e, stackTrace: st);
+    }
+  }
+
+  /// Live Radio playback is about to open `Player.audio()`. Stop any active
+  /// Music session (which shares `com.plezy/mpv_audio_player` and the OS
+  /// MediaSession) and exit/shut down any active video or Live TV session so
+  /// DVR tuners and audio focus are released first.
+  Future<void> claimRadio() async {
+    final stopMusic = _stopMusicSession;
+    if (stopMusic != null) {
+      try {
+        await stopMusic();
+      } catch (e, st) {
+        appLogger.w('PlaybackCoordinator: music session teardown failed', error: e, stackTrace: st);
+      }
+    }
+    if (!hasVideoSession) return;
+    try {
+      if (_exitVideoSession != null) {
+        final exited = await stopVideoAndExit();
+        if (!exited && _shutdownVideoSession != null) {
+          await shutdownVideo();
+        }
+      } else {
+        await shutdownVideo();
+      }
+    } catch (e, st) {
+      appLogger.w('PlaybackCoordinator: video session teardown for radio claim failed', error: e, stackTrace: st);
+    }
+  }
 }
