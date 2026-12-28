@@ -56,11 +56,15 @@ jobs:
           dart format --output=none --set-exit-if-changed \
             lib/models/livetv_program.dart \
             lib/models/livetv_guide \
+            lib/models/liveradio \
             lib/services/livetv \
             lib/services/update_service.dart \
             lib/utils/update_dialog.dart \
             lib/screens/livetv/tv_guide \
+            lib/screens/liveradio \
+            lib/widgets/liveradio \
             test/screens/livetv/tv_guide \
+            test/screens/liveradio \
             test/services/update_service_test.dart \
             test/mpv/player_android_video_rect_test.dart
 
@@ -69,12 +73,16 @@ jobs:
           dart analyze \
             lib/models/livetv_program.dart \
             lib/models/livetv_guide \
+            lib/models/liveradio \
             lib/services/livetv \
             lib/services/update_service.dart \
             lib/utils/update_dialog.dart \
             lib/screens/livetv/tv_guide \
+            lib/screens/liveradio \
+            lib/widgets/liveradio \
             lib/navigation/profile_session_screen.dart \
             test/screens/livetv/tv_guide \
+            test/screens/liveradio \
             test/services/update_service_test.dart \
             test/mpv/player_android_video_rect_test.dart
 
@@ -82,6 +90,7 @@ jobs:
         run: |
           flutter test --no-pub \
             test/screens/livetv/tv_guide \
+            test/screens/liveradio \
             test/services/update_service_test.dart \
             test/mpv/player_android_video_rect_test.dart
 
@@ -137,7 +146,7 @@ jobs:
 
       - name: Build Windows x64 Release
         shell: pwsh
-        run: flutter build windows --release --dart-define=GIT_COMMIT=${{ github.sha }} --dart-define=ENABLE_UPDATE_CHECK=true
+        run: flutter build windows --release --dart-define=GIT_COMMIT=${{ github.sha }} --dart-define=ENABLE_UPDATE_CHECK=true --dart-define=RADIODECK_DEFAULT_URL=${{ vars.RADIODECK_DEFAULT_URL }} --dart-define=RADIODECK_PLEX_MACHINE_ID=${{ vars.RADIODECK_PLEX_MACHINE_ID }}
 
       - name: Package portable Windows zip
         shell: pwsh
@@ -238,8 +247,8 @@ jobs:
 
       - name: Build Firestick / Android APKs
         run: |
-          flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64 --dart-define=GIT_COMMIT=${{ github.sha }} --dart-define=ENABLE_UPDATE_CHECK=true
-          flutter build apk --release --target-platform android-arm,android-arm64 --dart-define=GIT_COMMIT=${{ github.sha }} --dart-define=ENABLE_UPDATE_CHECK=true
+          flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64 --dart-define=GIT_COMMIT=${{ github.sha }} --dart-define=ENABLE_UPDATE_CHECK=true --dart-define=RADIODECK_DEFAULT_URL=${{ vars.RADIODECK_DEFAULT_URL }} --dart-define=RADIODECK_PLEX_MACHINE_ID=${{ vars.RADIODECK_PLEX_MACHINE_ID }}
+          flutter build apk --release --target-platform android-arm,android-arm64 --dart-define=GIT_COMMIT=${{ github.sha }} --dart-define=ENABLE_UPDATE_CHECK=true --dart-define=RADIODECK_DEFAULT_URL=${{ vars.RADIODECK_DEFAULT_URL }} --dart-define=RADIODECK_PLEX_MACHINE_ID=${{ vars.RADIODECK_PLEX_MACHINE_ID }}
 
       - name: Upload Firestick / Android APK artifacts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7

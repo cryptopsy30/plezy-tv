@@ -93,6 +93,7 @@ class TranslationsFr extends Translations with BaseTranslations<AppLocale, Trans
 	@override late final _Translations$seerr$fr seerr = _Translations$seerr$fr._(_root);
 	@override late final _Translations$services$fr services = _Translations$services$fr._(_root);
 	@override late final _Translations$addServer$fr addServer = _Translations$addServer$fr._(_root);
+	@override late final _Translations$liveRadio$fr liveRadio = _Translations$liveRadio$fr._(_root);
 }
 
 // Path: app
@@ -1543,6 +1544,7 @@ class _Translations$navigation$fr extends Translations$navigation$en {
 	@override String get libraries => 'Bibliothèques';
 	@override String get downloads => 'Téléchargements';
 	@override String get liveTv => 'TV en direct';
+	@override String get liveRadio => 'Radio en direct';
 	@override String get explore => 'Explorer';
 }
 
@@ -2457,6 +2459,86 @@ class _Translations$addServer$fr extends Translations$addServer$en {
 	@override String redirectDifferentHost({required Object product}) => 'Le serveur a redirigé vers un hôte différent. Saisissez directement l’URL finale du serveur ${product}.';
 	@override String get redirectInsecure => 'Le serveur a redirigé de HTTPS vers une URL non sécurisée';
 	@override String redirectUnsupportedEnterFinal({required Object product}) => 'Le serveur a redirigé vers une URL non prise en charge. Saisissez directement l’URL finale du serveur ${product}.';
+}
+
+// Path: liveRadio
+class _Translations$liveRadio$fr extends Translations$liveRadio$en {
+	_Translations$liveRadio$fr._(TranslationsFr root) : this._root = root, super.internal(root);
+
+	final TranslationsFr _root; // ignore: unused_field
+
+	// Translations
+	@override String get title => 'Radio en direct';
+	@override String get nowPlaying => 'À l\'écoute';
+	@override String get liveBadge => 'EN DIRECT';
+	@override String get jumpToLive => 'Retour au direct';
+	@override String resumeStation({required Object station}) => 'Reprendre ${station}';
+	@override String get resumeLastPlayed => 'Reprendre la dernière station écoutée';
+	@override String get searchPlaceholder => 'Rechercher des stations, régions ou tags';
+	@override String get filterAll => 'Toutes les stations';
+	@override String get filterFavorites => 'Favoris';
+	@override String filterFavoritesCount({required Object count}) => 'Favoris (${count})';
+	@override String get filterRecent => 'Écoutées récemment';
+	@override String get filterRegion => 'Région';
+	@override String filterRegionSelected({required Object region}) => 'Région : ${region}';
+	@override String get filterTag => 'Tag';
+	@override String filterTagSelected({required Object tag}) => 'Tag : ${tag}';
+	@override String get allRegions => 'Toutes les régions';
+	@override String get allTags => 'Tous les tags';
+	@override String stationCount({required Object count}) => '${count} stations';
+	@override String get selectRegion => 'Choisir une région';
+	@override String get selectTag => 'Choisir un tag';
+	@override String get clearFilter => 'Effacer le filtre';
+	@override String get addFavorite => 'Ajouter aux favoris';
+	@override String get removeFavorite => 'Retirer des favoris';
+	@override String get refreshCatalog => 'Actualiser les stations';
+	@override String get noStationsTitle => 'Aucune station trouvée';
+	@override String get noStationsDescription => 'Essayez de modifier votre recherche ou vos filtres.';
+	@override String get unavailableTitle => 'Radio en direct non connectée';
+	@override String get unavailableDescription => 'Configurez un serveur RadioDeck dans les paramètres Radio en direct pour commencer l\'écoute.';
+	@override String get openSettings => 'Paramètres Radio';
+	@override String get selectStationPrompt => 'Sélectionnez une station pour lancer l\'écoute';
+	@override String get selectStationHint => 'Parcourez le catalogue pour écouter des flux HLS en direct avec contrôle du direct.';
+	@override String get rewind15s => 'Reculer de 15 secondes';
+	@override String get forward15s => 'Avancer de 15 secondes';
+	@override String get stopPlayback => 'Arrêter la radio';
+	@override String get timeshiftBuffer => 'Tampon de contrôle du direct';
+	@override String bufferedWindow({required Object duration}) => '${duration} en mémoire tampon';
+	@override String get sleepTimer => 'Minuterie de veille';
+	@override String sleepTimerActive({required Object remaining}) => 'Arrêt dans ${remaining}';
+	@override String sleepTimerMinutes({required Object minutes}) => '${minutes} minutes';
+	@override String get sleepTimerOff => 'Désactiver la minuterie';
+	@override String get trackLog => 'Historique des titres';
+	@override String get trackLogEmpty => 'Aucun titre enregistré pour cette session.';
+	@override String get expandNowPlaying => 'Ouvrir le lecteur en cours';
+	@override String get buffering => 'Connexion à la station...';
+	@override String get errorCatalogLoad => 'Impossible de charger le catalogue des stations radio.';
+	@override String get errorPlayback => 'La lecture de cette station a échoué. Réessayez.';
+	@override String get errorAuthRequired => 'Authentification requise pour écouter ce serveur RadioDeck.';
+	@override String get errorConnectionFailed => 'Impossible de joindre un serveur RadioDeck valide à cette adresse.';
+	@override String get errorInvalidUrl => 'Saisissez une URL http:// ou https:// valide pour le serveur RadioDeck.';
+	@override String get settingsTitle => 'Radio en direct';
+	@override String get settingsSubtitle => 'Découverte automatique RadioDeck et serveur personnalisé';
+	@override String get connectionStatusSection => 'État de la connexion';
+	@override String get sourceTierManual => 'Serveur RadioDeck personnalisé';
+	@override String get sourceTierDomain => 'Connecté automatiquement via le domaine Plex';
+	@override String get sourceTierBuildDefault => 'Connecté automatiquement via le serveur par défaut';
+	@override String get sourceTierDisconnected => 'Non configuré';
+	@override String activeServerUrl({required Object url}) => 'URL active : ${url}';
+	@override String authAuthenticated({required Object role}) => 'Authentifié (${role})';
+	@override String get authPublicAccess => 'Connecté (écoute publique activée)';
+	@override String get authUnauthenticated => 'Non authentifié';
+	@override String get customServerSection => 'Serveur personnalisé';
+	@override String get serverUrlLabel => 'URL du serveur RadioDeck';
+	@override String get serverUrlHint => 'https://radio.example.com';
+	@override String get apiTokenLabel => 'Jeton API (facultatif)';
+	@override String get apiTokenHint => 'Laisser vide pour l\'échange de session Plex ou l\'accès public';
+	@override String get apiTokenSavedHint => 'Jeton enregistré — saisissez un nouveau jeton pour le remplacer';
+	@override String get testAndSave => 'Tester et enregistrer';
+	@override String get testingConnection => 'Test en cours...';
+	@override String get resetToAutomatic => 'Réinitialiser en automatique';
+	@override String get savedCustomServer => 'Serveur RadioDeck personnalisé connecté et enregistré.';
+	@override String get resetCustomServerSuccess => 'Radio en direct réinitialisée en découverte automatique.';
 }
 
 // Path: appIcon.names
@@ -4707,6 +4789,7 @@ extension on TranslationsFr {
 			'navigation.libraries' => 'Bibliothèques',
 			'navigation.downloads' => 'Téléchargements',
 			'navigation.liveTv' => 'TV en direct',
+			'navigation.liveRadio' => 'Radio en direct',
 			'navigation.explore' => 'Explorer',
 			'explore.title' => 'Explorer',
 			'explore.selectSource' => 'Sélectionner la source',
@@ -4937,9 +5020,9 @@ extension on TranslationsFr {
 			'liveTv.recordSettings.anyChannel' => 'Enregistrer sur n’importe quelle chaîne',
 			'liveTv.recordSettings.anyTime' => 'Enregistrer à n’importe quelle heure',
 			'liveTv.recordSettings.skipInLibrary' => 'Ignorer les épisodes déjà présents dans la bibliothèque',
-			'liveTv.recordSettings.keepUpTo' => 'Épisodes à conserver',
 			_ => null,
 		} ?? switch (path) {
+			'liveTv.recordSettings.keepUpTo' => 'Épisodes à conserver',
 			'liveTv.recordSettings.keepUpToHint' => '0 conserve tous les épisodes',
 			'liveTv.startingInMinutes' => ({required Object minutes}) => 'Commence dans ${minutes} min',
 			'liveTv.dayAtTime' => ({required Object day, required Object time}) => '${day} à ${time}',
@@ -5451,9 +5534,9 @@ extension on TranslationsFr {
 			'performanceOverlay.decoderQualcommHw' => 'Matériel Qualcomm',
 			'performanceOverlay.decoderMediatekHw' => 'Matériel MediaTek',
 			'performanceOverlay.decoderExynosHw' => 'Matériel Exynos',
-			'performanceOverlay.decoderSoftware' => 'Logiciel',
 			_ => null,
 		} ?? switch (path) {
+			'performanceOverlay.decoderSoftware' => 'Logiciel',
 			'performanceOverlay.decoderHardware' => 'Matériel',
 			'performanceOverlay.tunnelingActive' => 'Actif',
 			'performanceOverlay.dvRpuFailed' => ({required Object converted, required Object failures}) => '${converted} (${failures} échecs)',
@@ -5709,6 +5792,77 @@ extension on TranslationsFr {
 			'addServer.redirectDifferentHost' => ({required Object product}) => 'Le serveur a redirigé vers un hôte différent. Saisissez directement l’URL finale du serveur ${product}.',
 			'addServer.redirectInsecure' => 'Le serveur a redirigé de HTTPS vers une URL non sécurisée',
 			'addServer.redirectUnsupportedEnterFinal' => ({required Object product}) => 'Le serveur a redirigé vers une URL non prise en charge. Saisissez directement l’URL finale du serveur ${product}.',
+			'liveRadio.title' => 'Radio en direct',
+			'liveRadio.nowPlaying' => 'À l\'écoute',
+			'liveRadio.liveBadge' => 'EN DIRECT',
+			'liveRadio.jumpToLive' => 'Retour au direct',
+			'liveRadio.resumeStation' => ({required Object station}) => 'Reprendre ${station}',
+			'liveRadio.resumeLastPlayed' => 'Reprendre la dernière station écoutée',
+			'liveRadio.searchPlaceholder' => 'Rechercher des stations, régions ou tags',
+			'liveRadio.filterAll' => 'Toutes les stations',
+			'liveRadio.filterFavorites' => 'Favoris',
+			'liveRadio.filterFavoritesCount' => ({required Object count}) => 'Favoris (${count})',
+			'liveRadio.filterRecent' => 'Écoutées récemment',
+			'liveRadio.filterRegion' => 'Région',
+			'liveRadio.filterRegionSelected' => ({required Object region}) => 'Région : ${region}',
+			'liveRadio.filterTag' => 'Tag',
+			'liveRadio.filterTagSelected' => ({required Object tag}) => 'Tag : ${tag}',
+			'liveRadio.allRegions' => 'Toutes les régions',
+			'liveRadio.allTags' => 'Tous les tags',
+			'liveRadio.stationCount' => ({required Object count}) => '${count} stations',
+			'liveRadio.selectRegion' => 'Choisir une région',
+			'liveRadio.selectTag' => 'Choisir un tag',
+			'liveRadio.clearFilter' => 'Effacer le filtre',
+			'liveRadio.addFavorite' => 'Ajouter aux favoris',
+			'liveRadio.removeFavorite' => 'Retirer des favoris',
+			'liveRadio.refreshCatalog' => 'Actualiser les stations',
+			'liveRadio.noStationsTitle' => 'Aucune station trouvée',
+			'liveRadio.noStationsDescription' => 'Essayez de modifier votre recherche ou vos filtres.',
+			'liveRadio.unavailableTitle' => 'Radio en direct non connectée',
+			'liveRadio.unavailableDescription' => 'Configurez un serveur RadioDeck dans les paramètres Radio en direct pour commencer l\'écoute.',
+			'liveRadio.openSettings' => 'Paramètres Radio',
+			'liveRadio.selectStationPrompt' => 'Sélectionnez une station pour lancer l\'écoute',
+			'liveRadio.selectStationHint' => 'Parcourez le catalogue pour écouter des flux HLS en direct avec contrôle du direct.',
+			'liveRadio.rewind15s' => 'Reculer de 15 secondes',
+			'liveRadio.forward15s' => 'Avancer de 15 secondes',
+			'liveRadio.stopPlayback' => 'Arrêter la radio',
+			'liveRadio.timeshiftBuffer' => 'Tampon de contrôle du direct',
+			'liveRadio.bufferedWindow' => ({required Object duration}) => '${duration} en mémoire tampon',
+			'liveRadio.sleepTimer' => 'Minuterie de veille',
+			'liveRadio.sleepTimerActive' => ({required Object remaining}) => 'Arrêt dans ${remaining}',
+			'liveRadio.sleepTimerMinutes' => ({required Object minutes}) => '${minutes} minutes',
+			'liveRadio.sleepTimerOff' => 'Désactiver la minuterie',
+			'liveRadio.trackLog' => 'Historique des titres',
+			'liveRadio.trackLogEmpty' => 'Aucun titre enregistré pour cette session.',
+			'liveRadio.expandNowPlaying' => 'Ouvrir le lecteur en cours',
+			'liveRadio.buffering' => 'Connexion à la station...',
+			'liveRadio.errorCatalogLoad' => 'Impossible de charger le catalogue des stations radio.',
+			'liveRadio.errorPlayback' => 'La lecture de cette station a échoué. Réessayez.',
+			'liveRadio.errorAuthRequired' => 'Authentification requise pour écouter ce serveur RadioDeck.',
+			'liveRadio.errorConnectionFailed' => 'Impossible de joindre un serveur RadioDeck valide à cette adresse.',
+			'liveRadio.errorInvalidUrl' => 'Saisissez une URL http:// ou https:// valide pour le serveur RadioDeck.',
+			'liveRadio.settingsTitle' => 'Radio en direct',
+			'liveRadio.settingsSubtitle' => 'Découverte automatique RadioDeck et serveur personnalisé',
+			'liveRadio.connectionStatusSection' => 'État de la connexion',
+			'liveRadio.sourceTierManual' => 'Serveur RadioDeck personnalisé',
+			'liveRadio.sourceTierDomain' => 'Connecté automatiquement via le domaine Plex',
+			'liveRadio.sourceTierBuildDefault' => 'Connecté automatiquement via le serveur par défaut',
+			'liveRadio.sourceTierDisconnected' => 'Non configuré',
+			'liveRadio.activeServerUrl' => ({required Object url}) => 'URL active : ${url}',
+			'liveRadio.authAuthenticated' => ({required Object role}) => 'Authentifié (${role})',
+			'liveRadio.authPublicAccess' => 'Connecté (écoute publique activée)',
+			'liveRadio.authUnauthenticated' => 'Non authentifié',
+			'liveRadio.customServerSection' => 'Serveur personnalisé',
+			'liveRadio.serverUrlLabel' => 'URL du serveur RadioDeck',
+			'liveRadio.serverUrlHint' => 'https://radio.example.com',
+			'liveRadio.apiTokenLabel' => 'Jeton API (facultatif)',
+			'liveRadio.apiTokenHint' => 'Laisser vide pour l\'échange de session Plex ou l\'accès public',
+			'liveRadio.apiTokenSavedHint' => 'Jeton enregistré — saisissez un nouveau jeton pour le remplacer',
+			'liveRadio.testAndSave' => 'Tester et enregistrer',
+			'liveRadio.testingConnection' => 'Test en cours...',
+			'liveRadio.resetToAutomatic' => 'Réinitialiser en automatique',
+			'liveRadio.savedCustomServer' => 'Serveur RadioDeck personnalisé connecté et enregistré.',
+			'liveRadio.resetCustomServerSuccess' => 'Radio en direct réinitialisée en découverte automatique.',
 			_ => null,
 		};
 	}

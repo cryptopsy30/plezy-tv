@@ -15,6 +15,7 @@ import '../focus/input_mode_tracker.dart';
 import '../media/media_item.dart';
 import '../media/media_library.dart';
 import '../mixins/mounted_set_state_mixin.dart';
+import '../models/liveradio/live_radio_models.dart';
 import '../navigation/navigation_tabs.dart';
 import '../providers/catalog_sources_provider.dart';
 import '../providers/hidden_libraries_provider.dart';
@@ -645,6 +646,8 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
         return _kSettings;
       case NavigationTabId.liveTv:
         return 'liveTv';
+      case NavigationTabId.liveRadio:
+        return 'liveRadio';
     }
   }
 
@@ -675,6 +678,7 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
     required List<_LibraryNavRow> hiddenRows,
     required bool hasHiddenLibraries,
     required bool hasLiveTv,
+    required bool hasLiveRadio,
     required bool hasNowPlaying,
     required bool hasExplore,
   }) {
@@ -690,6 +694,7 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
       if (hasHiddenLibraries) _kHiddenLibraries,
       if (_showFullscreenToggle) _kFullscreen,
       if (hasLiveTv) 'liveTv',
+      if (hasLiveRadio) 'liveRadio',
       ..._focusKeysForLibraryRows(visibleRows),
       if (_hiddenLibrariesExpanded) ..._focusKeysForLibraryRows(hiddenRows),
     };
@@ -756,6 +761,7 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
     List<_LibraryNavRow> hiddenRows, {
     required bool hasHiddenLibraries,
     required bool hasLiveTv,
+    required bool hasLiveRadio,
     required bool hasNowPlaying,
     required bool hasExplore,
     required bool isCollapsed,
@@ -777,6 +783,7 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
           ],
         ],
         if (hasLiveTv) 'liveTv',
+        if (hasLiveRadio) 'liveRadio',
         if (hasExplore) _kExplore,
         _kSearch,
       ],
@@ -881,15 +888,22 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
     final effectiveCollapsedWidth = collapsedWidthForContext(context);
     final horizontalPadding = horizontalPaddingForContext(context, isCollapsed: isCollapsed);
     final hasLiveTv = context.watch<MultiServerProvider>().hasLiveTv;
+    final hasLiveRadio = context.watch<LiveRadioDiscoveryController?>()?.isAvailable ?? false;
     // Nullable watch: rail tests (and any host without the profile session
     // scope) simply never show the Explore item.
     final hasExploreSource = context.watch<CatalogSourcesProvider?>()?.hasAnySource ?? false;
     // Nullable watch: rail tests (and any host without the profile session
-    // scope) simply never show the Now Playing item. TV-only — it is the
-    // way back into the now-playing screen there; desktop already has the
-    // mini-player for that.
+    // scope) simply never show the Now Playing item. TV-only for music — it is
+    // the way back into the now-playing screen there; when no music track is
+    // active, an active Live Radio session surfaces here and navigates to
+    // NavigationTabId.liveRadio.
     final musicService = context.watch<MusicPlaybackService?>();
-    final nowPlayingTrack = widget.isOfflineMode || !PlatformDetector.isTV() ? null : musicService?.currentTrack;
+    final radioPlayback = context.watch<LiveRadioPlaybackController?>();
+    final musicTrack = musicService?.currentTrack;
+    final nowPlayingTrack = widget.isOfflineMode || !PlatformDetector.isTV() ? null : musicTrack;
+    final showRadioNowPlaying =
+        !widget.isOfflineMode && musicTrack == null && (radioPlayback?.hasActiveSession ?? false);
+    final hasNowPlaying = nowPlayingTrack != null || showRadioNowPlaying;
 
     // Listen to fullscreen + the groupLibrariesByServer / showExploreTab
     // settings so the rail rebuilds when they are toggled in Appearance, and to
@@ -925,7 +939,8 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
             hiddenRows: hiddenRows,
             hasHiddenLibraries: hiddenLibraries.isNotEmpty,
             hasLiveTv: hasLiveTv,
-            hasNowPlaying: nowPlayingTrack != null,
+            hasLiveRadio: hasLiveRadio,
+            hasNowPlaying: hasNowPlaying,
             hasExplore: hasExplore,
           ),
         );
@@ -934,7 +949,8 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
           hiddenRows,
           hasHiddenLibraries: hiddenLibraries.isNotEmpty,
           hasLiveTv: hasLiveTv,
-          hasNowPlaying: nowPlayingTrack != null,
+          hasLiveRadio: hasLiveRadio,
+          hasNowPlaying: hasNowPlaying,
           hasExplore: hasExplore,
           isCollapsed: isCollapsed,
         );
@@ -1028,9 +1044,12 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
                                         isCollapsed: isCollapsed,
                                       ),
                                       const SizedBox(height: _itemGap),
-                                      // Now Playing — only while a music session is live.
+                                      // Now Playing — music takes priority, else an active Live Radio session.
                                       if (nowPlayingTrack != null && musicService != null) ...[
                                         _buildNowPlayingItem(nowPlayingTrack, musicService, isCollapsed: isCollapsed),
+                                        const SizedBox(height: _itemGap),
+                                      ] else if (showRadioNowPlaying && radioPlayback != null) ...[
+                                        _buildRadioNowPlayingItem(radioPlayback, isCollapsed: isCollapsed),
                                         const SizedBox(height: _itemGap),
                                       ],
                                       _buildLibrariesSection(
@@ -1041,7 +1060,7 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
                                         isCollapsed: isCollapsed,
                                       ),
                                       const SizedBox(height: _itemGap),
-                                      if (context.watch<MultiServerProvider>().hasLiveTv) ...[
+                                      if (hasLiveTv) ...[
                                         _buildNavItem(
                                           icon: Symbols.live_tv_rounded,
                                           selectedIcon: Symbols.live_tv_rounded,
@@ -1049,6 +1068,18 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
                                           isSelected: widget.selectedTab == NavigationTabId.liveTv,
                                           onTap: () => widget.onDestinationSelected(NavigationTabId.liveTv),
                                           focusNode: _focusTracker.get('liveTv'),
+                                          isCollapsed: isCollapsed,
+                                        ),
+                                        const SizedBox(height: _itemGap),
+                                      ],
+                                      if (hasLiveRadio) ...[
+                                        _buildNavItem(
+                                          icon: Symbols.radio_rounded,
+                                          selectedIcon: Symbols.radio_rounded,
+                                          label: Translations.of(context).navigation.liveRadio,
+                                          isSelected: widget.selectedTab == NavigationTabId.liveRadio,
+                                          onTap: () => widget.onDestinationSelected(NavigationTabId.liveRadio),
+                                          focusNode: _focusTracker.get('liveRadio'),
                                           isCollapsed: isCollapsed,
                                         ),
                                         const SizedBox(height: _itemGap),
@@ -1204,6 +1235,61 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
       isSelected: false,
       isCollapsed: isCollapsed,
       onTap: () => unawaited(openNowPlaying(context)),
+      focusNode: _focusTracker.get(_kNowPlaying),
+      onNavigateRight: widget.onNavigateToContent,
+    );
+  }
+
+  /// "Now Playing" rail item for an active Live Radio broadcast when no music
+  /// track is playing. Selecting it navigates directly to Live Radio.
+  Widget _buildRadioNowPlayingItem(LiveRadioPlaybackController radioPlayback, {required bool isCollapsed}) {
+    final t = tokens(context);
+    final nowPlayingLabel = Translations.of(context).liveRadio.nowPlaying;
+    final stationName = radioPlayback.currentStation?.name ?? '';
+    final liveTrack = radioPlayback.currentNowPlaying?.displayTitle ?? '';
+    final subtitle = liveTrack.isNotEmpty && stationName.isNotEmpty
+        ? '$stationName · $liveTrack'
+        : (stationName.isNotEmpty ? stationName : liveTrack);
+
+    Widget buildLabel(double opacity) {
+      return Column(
+        crossAxisAlignment: .start,
+        mainAxisSize: .min,
+        children: [
+          Text(
+            nowPlayingLabel,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: .w600,
+              color: t.text.withValues(alpha: t.text.a * opacity),
+            ),
+            overflow: .ellipsis,
+            maxLines: 1,
+          ),
+          Text(
+            subtitle,
+            style: TextStyle(fontSize: 11, color: t.textMuted.withValues(alpha: t.textMuted.a * opacity)),
+            overflow: .ellipsis,
+            maxLines: 1,
+          ),
+        ],
+      );
+    }
+
+    return NavigationRailItem(
+      icon: Symbols.radio_rounded,
+      iconWidget: SizedBox(
+        width: 22,
+        child: Center(
+          child: EqualizerIcon(animate: radioPlayback.isPlaying, color: t.text),
+        ),
+      ),
+      label: buildLabel(1),
+      labelBuilder: buildLabel,
+      collapsedLabel: nowPlayingLabel,
+      isSelected: widget.selectedTab == NavigationTabId.liveRadio,
+      isCollapsed: isCollapsed,
+      onTap: () => widget.onDestinationSelected(NavigationTabId.liveRadio),
       focusNode: _focusTracker.get(_kNowPlaying),
       onNavigateRight: widget.onNavigateToContent,
     );

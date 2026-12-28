@@ -31,6 +31,7 @@ import '../mixins/mounted_set_state_mixin.dart';
 import '../mixins/refreshable.dart';
 import '../widgets/overlay_sheet.dart';
 import '../mixins/tab_visibility_aware.dart';
+import '../models/liveradio/live_radio_models.dart';
 import '../navigation/navigation_tabs.dart';
 import '../navigation/profile_navigation_scope.dart';
 import '../navigation/settings_shortcut.dart';
@@ -62,6 +63,7 @@ import '../utils/desktop_window_padding.dart';
 import '../services/deep_links/deep_link_launcher.dart';
 import '../services/deep_links/deep_link_service.dart';
 import '../widgets/music/mini_player.dart';
+import '../widgets/liveradio/live_radio_mini_player.dart';
 import '../widgets/navigation_label_fit.dart';
 import '../widgets/mobile_navigation_rail.dart';
 import '../widgets/vertical_bar_shell.dart';
@@ -73,6 +75,7 @@ import 'discover_screen.dart';
 import 'explore_screen.dart';
 import 'libraries/library_quick_picker_sheet.dart';
 import 'libraries/libraries_screen.dart';
+import 'liveradio/live_radio_screen.dart';
 import 'livetv/tv_guide/live_tv_guide_launcher.dart';
 import 'search_screen.dart';
 import 'downloads/downloads_screen.dart';
@@ -435,11 +438,14 @@ class _MainScreenState extends State<MainScreen>
 
   OfflineModeProvider? _offlineModeProvider;
   MultiServerProvider? _multiServerProvider;
+  LiveRadioDiscoveryController? _liveRadioDiscovery;
   CatalogSourcesProvider? _catalogSourcesProvider;
   ValueListenable<bool>? _showExploreTabListenable;
   RouteObserver<PageRoute<dynamic>>? _profileRouteObserver;
   bool _lastHasLiveTv = false;
+  bool _lastHasLiveRadio = false;
   bool _lastHasExplore = false;
+  bool _isCoveredByChildRoute = false;
 
   /// Whether a reconnection attempt is in progress
   bool _isReconnecting = false;
@@ -560,6 +566,8 @@ class _MainScreenState extends State<MainScreen>
     } catch (_) {
       _lastHasLiveTv = false;
     }
+    _lastHasLiveRadio = context.read<LiveRadioDiscoveryController?>()?.isAvailable ?? false;
+    LiveRadioNavigation.registerOpener(_openLiveRadioFromOverlay);
     try {
       _lastHasExplore = context.read<CatalogSourcesProvider>().hasAnySource && _showExploreTabSetting;
     } catch (_) {
@@ -580,6 +588,7 @@ class _MainScreenState extends State<MainScreen>
         : null;
     _mountedTabs.add(_currentTab);
     _screens = _buildScreens(_isOffline);
+    _syncLiveRadioTabVisibility();
 
     // Warm the TV keyboard's text-layout caches off the first real open
     // (measured ~315ms first-open frame on low-end boxes, mostly cold font
@@ -971,6 +980,16 @@ class _MainScreenState extends State<MainScreen>
       _multiServerProvider!.addListener(_handleLiveTvChanged);
     }
 
+    // Listen for Live Radio discovery availability changes (nullable so existing
+    // tests without LiveRadioDiscoveryController continue unchanged).
+    final liveRadioDiscovery = context.read<LiveRadioDiscoveryController?>();
+    if (liveRadioDiscovery != _liveRadioDiscovery) {
+      _liveRadioDiscovery?.removeListener(_handleLiveRadioChanged);
+      _liveRadioDiscovery = liveRadioDiscovery;
+      _liveRadioDiscovery?.addListener(_handleLiveRadioChanged);
+      _handleLiveRadioChanged();
+    }
+
     // Listen for catalog sources (Explore tab) appearing/disappearing when a
     // provider like Trakt is connected or disconnected mid-session.
     final catalogSources = context.read<CatalogSourcesProvider>();
@@ -1068,6 +1087,9 @@ class _MainScreenState extends State<MainScreen>
     }
     _offlineModeProvider?.removeListener(_handleOfflineStatusChanged);
     _multiServerProvider?.removeListener(_handleLiveTvChanged);
+    _liveRadioDiscovery?.removeListener(_handleLiveRadioChanged);
+    LiveRadioNavigation.unregisterOpener(_openLiveRadioFromOverlay);
+    LiveRadioNavigation.setLiveRadioTabVisible(false);
     _catalogSourcesProvider?.removeListener(_handleCatalogSourcesChanged);
     _showExploreTabListenable?.removeListener(_handleCatalogSourcesChanged);
     if (_bindingSettleListener != null) {
@@ -1264,6 +1286,7 @@ class _MainScreenState extends State<MainScreen>
           }
         },
       ),
+      NavigationTabId.liveRadio => LiveRadioScreen(key: _screenKeys[tab]),
       NavigationTabId.search => SearchScreen(key: _screenKeys[tab]),
       NavigationTabId.downloads => DownloadsScreen(key: _screenKeys[tab]),
       NavigationTabId.settings => SettingsScreen(key: _screenKeys[tab]),
@@ -1281,6 +1304,7 @@ class _MainScreenState extends State<MainScreen>
   NavigationTabId _defaultTabForMode(bool isOffline) => NavigationTab.resolveDefaultTab(
     isOffline: isOffline,
     hasLiveTv: _hasLiveTv,
+    hasLiveRadio: _hasLiveRadio,
     hasExplore: _lastHasExplore,
     preferredStartup: SettingsService.instanceOrNull?.read(SettingsService.startupSection),
   );
@@ -1334,6 +1358,7 @@ class _MainScreenState extends State<MainScreen>
       _mountedTabs.add(nextTab);
       _screens = _buildScreens(_isOffline);
     });
+    _syncLiveRadioTabVisibility();
     _updateTvosMenuPassthrough();
 
     if (restoreContentFocus) {
@@ -1348,6 +1373,15 @@ class _MainScreenState extends State<MainScreen>
     final hasLiveTv = _multiServerProvider?.hasLiveTv ?? false;
     if (hasLiveTv == _lastHasLiveTv) return;
     _lastHasLiveTv = hasLiveTv;
+
+    _handleTabAvailabilityChanged();
+    _applyPendingStartupTab();
+  }
+
+  void _handleLiveRadioChanged() {
+    final hasLiveRadio = _liveRadioDiscovery?.isAvailable ?? false;
+    if (hasLiveRadio == _lastHasLiveRadio) return;
+    _lastHasLiveRadio = hasLiveRadio;
 
     _handleTabAvailabilityChanged();
     _applyPendingStartupTab();
@@ -1419,6 +1453,7 @@ class _MainScreenState extends State<MainScreen>
       _mountedTabs.add(_currentTab);
       _screens = _buildScreens(_isOffline);
     });
+    _syncLiveRadioTabVisibility();
     final currentTab = _currentTab;
     if (previousTab != currentTab && restoreContentFocus) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1723,6 +1758,8 @@ class _MainScreenState extends State<MainScreen>
 
   @override
   void didPushNext() {
+    _isCoveredByChildRoute = true;
+    _syncLiveRadioTabVisibility();
     _setTvosMenuPassthrough(false);
     // A pushed detail route covers the bottom bar — drop the mini-player to
     // the true (safe-area) bottom while it's hidden.
@@ -1745,6 +1782,8 @@ class _MainScreenState extends State<MainScreen>
     });
 
     // Called when returning to this route from a child route (e.g., from video player)
+    _isCoveredByChildRoute = false;
+    _syncLiveRadioTabVisibility();
     _updateTvosMenuPassthrough();
     _miniPlayerInsets?.setNavBarSuspended(false);
     if (_currentTab == NavigationTabId.discover) {
@@ -1825,6 +1864,7 @@ class _MainScreenState extends State<MainScreen>
         _autoSwitchedToDownloads = false;
       }
     });
+    _syncLiveRadioTabVisibility();
     _updateTvosMenuPassthrough();
 
     if (previousTab != tab) {
@@ -1957,9 +1997,27 @@ class _MainScreenState extends State<MainScreen>
   /// Use the synchronized value so screens list and nav bar always agree.
   /// Updated by _handleLiveTvChanged when the provider notifies.
   bool get _hasLiveTv => _lastHasLiveTv;
+  bool get _hasLiveRadio => _lastHasLiveRadio;
+
+  void _syncLiveRadioTabVisibility() {
+    LiveRadioNavigation.setLiveRadioTabVisible(
+      !_isOffline && !_isCoveredByChildRoute && _currentTab == NavigationTabId.liveRadio,
+    );
+  }
+
+  void _openLiveRadioFromOverlay() {
+    if (!mounted) return;
+    _selectTab(NavigationTabId.liveRadio);
+    _focusContent(restorePreviousFocus: true);
+  }
 
   List<NavigationTab> _getVisibleTabs(bool isOffline) {
-    return NavigationTab.getVisibleTabs(isOffline: isOffline, hasLiveTv: _hasLiveTv, hasExplore: _lastHasExplore);
+    return NavigationTab.getVisibleTabs(
+      isOffline: isOffline,
+      hasLiveTv: _hasLiveTv,
+      hasLiveRadio: _hasLiveRadio,
+      hasExplore: _lastHasExplore,
+    );
   }
 
   List<NavigationTab> _getBottomNavigationTabs(BuildContext context) {
@@ -1996,7 +2054,12 @@ class _MainScreenState extends State<MainScreen>
     }
   }
 
-  static const _contentTabs = [NavigationTabId.discover, NavigationTabId.libraries, NavigationTabId.search];
+  static const _contentTabs = [
+    NavigationTabId.discover,
+    NavigationTabId.libraries,
+    NavigationTabId.liveRadio,
+    NavigationTabId.search,
+  ];
 
   Widget _buildBottomNavigationBar(BuildContext context, {required bool hideLabels}) {
     final tabs = _getBottomNavigationTabs(context);
