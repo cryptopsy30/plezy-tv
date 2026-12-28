@@ -16,6 +16,7 @@ import '../../i18n/strings.g.dart';
 import '../main_screen.dart';
 import '../../mixins/mounted_set_state_mixin.dart';
 import '../../mixins/refreshable.dart';
+import '../../models/liveradio/live_radio_models.dart';
 import '../../providers/account_preferences_controller.dart';
 import '../../providers/hidden_libraries_provider.dart';
 import '../../providers/download_provider.dart';
@@ -59,6 +60,7 @@ import 'general_settings_screen.dart';
 import 'keyboard_shortcuts_screen.dart';
 import 'logs_screen.dart';
 import 'playback_settings_screen.dart';
+import '../liveradio/live_radio_settings_screen.dart';
 import '../profile/profile_switch_screen.dart';
 import 'services_settings_screen.dart';
 import 'settings_utils.dart';
@@ -103,6 +105,7 @@ class _SettingsScreenState extends State<SettingsScreen> with FocusableTab, Moun
   static const _kPlayback = 'playback';
   static const _kManageLibraries = 'manage_libraries';
   static const _kServices = 'services';
+  static const _kLiveRadio = 'live_radio';
   static const _kDownloadLocation = 'download_location';
   static const _kDownloadOnWifiOnly = 'download_on_wifi_only';
   static const _kAutoRemoveWatchedDownloads = 'auto_remove_watched_downloads';
@@ -222,6 +225,7 @@ class _SettingsScreenState extends State<SettingsScreen> with FocusableTab, Moun
                       _buildPlaybackTile(),
                       if (hasLibraries) _buildManageLibrariesTile(sheetContext),
                       _buildServicesTile(),
+                      _buildLiveRadioTile(),
                     ],
                   ),
 
@@ -345,6 +349,21 @@ class _SettingsScreenState extends State<SettingsScreen> with FocusableTab, Moun
           destinationBuilder: (_) => const ServicesSettingsScreen(),
         );
       },
+    );
+  }
+
+  Widget _buildLiveRadioTile() {
+    final discovery = context.watch<LiveRadioDiscoveryController?>();
+    final activeUrl = (discovery != null && discovery.isAvailable) ? discovery.activeBaseUrl : null;
+    final subtitle = (activeUrl != null && activeUrl.isNotEmpty)
+        ? t.liveRadio.activeServerUrl(url: activeUrl)
+        : t.liveRadio.settingsSubtitle;
+    return SettingNavigationTile(
+      focusNode: _focusTracker.get(_kLiveRadio),
+      icon: Symbols.radio_rounded,
+      title: t.liveRadio.settingsTitle,
+      subtitle: subtitle,
+      destinationBuilder: (_) => const LiveRadioSettingsScreen(),
     );
   }
 

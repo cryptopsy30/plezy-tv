@@ -96,6 +96,7 @@ class Translations with BaseTranslations<AppLocale, Translations> {
 	late final Translations$services$en services = Translations$services$en.internal(_root);
 	late final Translations$addServer$en addServer = Translations$addServer$en.internal(_root);
 	late final Translations$deepLinks$en deepLinks = Translations$deepLinks$en.internal(_root);
+	late final Translations$liveRadio$en liveRadio = Translations$liveRadio$en.internal(_root);
 }
 
 // Path: app
@@ -3799,6 +3800,9 @@ class Translations$navigation$en {
 	/// en: 'Live TV'
 	String get liveTv => 'Live TV';
 
+	/// en: 'Live Radio'
+	String get liveRadio => 'Live Radio';
+
 	/// en: 'Explore'
 	String get explore => 'Explore';
 }
@@ -6589,6 +6593,228 @@ class Translations$deepLinks$en {
 
 	/// en: 'Link copied'
 	String get copied => 'Link copied';
+}
+
+// Path: liveRadio
+class Translations$liveRadio$en {
+	Translations$liveRadio$en.internal(this._root);
+
+	final Translations _root; // ignore: unused_field
+
+	// Translations
+
+	/// en: 'Live Radio'
+	String get title => 'Live Radio';
+
+	/// en: 'Now Playing'
+	String get nowPlaying => 'Now Playing';
+
+	/// en: 'LIVE'
+	String get liveBadge => 'LIVE';
+
+	/// en: 'Jump to Live'
+	String get jumpToLive => 'Jump to Live';
+
+	/// en: 'Resume ${station}'
+	String resumeStation({required Object station}) => 'Resume ${station}';
+
+	/// en: 'Continue listening where you left off'
+	String get resumeLastPlayed => 'Continue listening where you left off';
+
+	/// en: 'Search stations, regions, or tags'
+	String get searchPlaceholder => 'Search stations, regions, or tags';
+
+	/// en: 'All Stations'
+	String get filterAll => 'All Stations';
+
+	/// en: 'Favorites'
+	String get filterFavorites => 'Favorites';
+
+	/// en: 'Favorites (${count})'
+	String filterFavoritesCount({required Object count}) => 'Favorites (${count})';
+
+	/// en: 'Recently Played'
+	String get filterRecent => 'Recently Played';
+
+	/// en: 'Region'
+	String get filterRegion => 'Region';
+
+	/// en: 'Region: ${region}'
+	String filterRegionSelected({required Object region}) => 'Region: ${region}';
+
+	/// en: 'Tag'
+	String get filterTag => 'Tag';
+
+	/// en: 'Tag: ${tag}'
+	String filterTagSelected({required Object tag}) => 'Tag: ${tag}';
+
+	/// en: 'All Regions'
+	String get allRegions => 'All Regions';
+
+	/// en: 'All Tags'
+	String get allTags => 'All Tags';
+
+	/// en: '${count} stations'
+	String stationCount({required Object count}) => '${count} stations';
+
+	/// en: 'Select Region'
+	String get selectRegion => 'Select Region';
+
+	/// en: 'Select Tag'
+	String get selectTag => 'Select Tag';
+
+	/// en: 'Clear Filter'
+	String get clearFilter => 'Clear Filter';
+
+	/// en: 'Add to Favorites'
+	String get addFavorite => 'Add to Favorites';
+
+	/// en: 'Remove from Favorites'
+	String get removeFavorite => 'Remove from Favorites';
+
+	/// en: 'Refresh Stations'
+	String get refreshCatalog => 'Refresh Stations';
+
+	/// en: 'No stations found'
+	String get noStationsTitle => 'No stations found';
+
+	/// en: 'Try adjusting your search or filter selection.'
+	String get noStationsDescription => 'Try adjusting your search or filter selection.';
+
+	/// en: 'Live Radio is not connected'
+	String get unavailableTitle => 'Live Radio is not connected';
+
+	/// en: 'Configure a RadioDeck server in Live Radio settings to start listening.'
+	String get unavailableDescription => 'Configure a RadioDeck server in Live Radio settings to start listening.';
+
+	/// en: 'Radio Settings'
+	String get openSettings => 'Radio Settings';
+
+	/// en: 'Select a station to start listening'
+	String get selectStationPrompt => 'Select a station to start listening';
+
+	/// en: 'Browse the catalog to tune into live HLS streams with rolling timeshift.'
+	String get selectStationHint => 'Browse the catalog to tune into live HLS streams with rolling timeshift.';
+
+	/// en: 'Rewind 15 seconds'
+	String get rewind15s => 'Rewind 15 seconds';
+
+	/// en: 'Forward 15 seconds'
+	String get forward15s => 'Forward 15 seconds';
+
+	/// en: 'Stop Radio'
+	String get stopPlayback => 'Stop Radio';
+
+	/// en: 'Timeshift Buffer'
+	String get timeshiftBuffer => 'Timeshift Buffer';
+
+	/// en: '${duration} buffered'
+	String bufferedWindow({required Object duration}) => '${duration} buffered';
+
+	/// en: 'Sleep Timer'
+	String get sleepTimer => 'Sleep Timer';
+
+	/// en: 'Sleep in ${remaining}'
+	String sleepTimerActive({required Object remaining}) => 'Sleep in ${remaining}';
+
+	/// en: '${minutes} minutes'
+	String sleepTimerMinutes({required Object minutes}) => '${minutes} minutes';
+
+	/// en: 'Turn Off Sleep Timer'
+	String get sleepTimerOff => 'Turn Off Sleep Timer';
+
+	/// en: 'Track Log'
+	String get trackLog => 'Track Log';
+
+	/// en: 'No tracks logged for this session yet.'
+	String get trackLogEmpty => 'No tracks logged for this session yet.';
+
+	/// en: 'Open Now Playing Deck'
+	String get expandNowPlaying => 'Open Now Playing Deck';
+
+	/// en: 'Connecting to station...'
+	String get buffering => 'Connecting to station...';
+
+	/// en: 'Could not load the radio station catalog.'
+	String get errorCatalogLoad => 'Could not load the radio station catalog.';
+
+	/// en: 'Playback failed for this station. Try tuning again.'
+	String get errorPlayback => 'Playback failed for this station. Try tuning again.';
+
+	/// en: 'Authentication is required to listen to this RadioDeck server.'
+	String get errorAuthRequired => 'Authentication is required to listen to this RadioDeck server.';
+
+	/// en: 'Could not connect to a valid RadioDeck server at that URL.'
+	String get errorConnectionFailed => 'Could not connect to a valid RadioDeck server at that URL.';
+
+	/// en: 'Enter a valid http:// or https:// RadioDeck server URL.'
+	String get errorInvalidUrl => 'Enter a valid http:// or https:// RadioDeck server URL.';
+
+	/// en: 'Live Radio'
+	String get settingsTitle => 'Live Radio';
+
+	/// en: 'RadioDeck auto-discovery and custom server override'
+	String get settingsSubtitle => 'RadioDeck auto-discovery and custom server override';
+
+	/// en: 'Connection Status'
+	String get connectionStatusSection => 'Connection Status';
+
+	/// en: 'Custom RadioDeck Server'
+	String get sourceTierManual => 'Custom RadioDeck Server';
+
+	/// en: 'Auto-connected via Plex Domain'
+	String get sourceTierDomain => 'Auto-connected via Plex Domain';
+
+	/// en: 'Auto-connected via Default Server'
+	String get sourceTierBuildDefault => 'Auto-connected via Default Server';
+
+	/// en: 'Not Configured'
+	String get sourceTierDisconnected => 'Not Configured';
+
+	/// en: 'Active URL: ${url}'
+	String activeServerUrl({required Object url}) => 'Active URL: ${url}';
+
+	/// en: 'Authenticated (${role})'
+	String authAuthenticated({required Object role}) => 'Authenticated (${role})';
+
+	/// en: 'Connected (public listening enabled)'
+	String get authPublicAccess => 'Connected (public listening enabled)';
+
+	/// en: 'Not authenticated'
+	String get authUnauthenticated => 'Not authenticated';
+
+	/// en: 'Custom Server Override'
+	String get customServerSection => 'Custom Server Override';
+
+	/// en: 'RadioDeck Server URL'
+	String get serverUrlLabel => 'RadioDeck Server URL';
+
+	/// en: 'https://radio.example.com'
+	String get serverUrlHint => 'https://radio.example.com';
+
+	/// en: 'API Token (Optional)'
+	String get apiTokenLabel => 'API Token (Optional)';
+
+	/// en: 'Leave blank for Plex session exchange or public access'
+	String get apiTokenHint => 'Leave blank for Plex session exchange or public access';
+
+	/// en: 'Saved token configured — enter a new token to replace'
+	String get apiTokenSavedHint => 'Saved token configured — enter a new token to replace';
+
+	/// en: 'Test & Save'
+	String get testAndSave => 'Test & Save';
+
+	/// en: 'Testing...'
+	String get testingConnection => 'Testing...';
+
+	/// en: 'Reset to Automatic'
+	String get resetToAutomatic => 'Reset to Automatic';
+
+	/// en: 'Connected and saved custom RadioDeck server.'
+	String get savedCustomServer => 'Connected and saved custom RadioDeck server.';
+
+	/// en: 'Reset Live Radio to automatic discovery.'
+	String get resetCustomServerSuccess => 'Reset Live Radio to automatic discovery.';
 }
 
 // Path: appIcon.names
@@ -9859,6 +10085,7 @@ extension on Translations {
 			'navigation.libraries' => 'Libraries',
 			'navigation.downloads' => 'Downloads',
 			'navigation.liveTv' => 'Live TV',
+			'navigation.liveRadio' => 'Live Radio',
 			'navigation.explore' => 'Explore',
 			'explore.title' => 'Explore',
 			'explore.selectSource' => 'Select source',
@@ -10076,9 +10303,9 @@ extension on Translations {
 			'liveTv.processRecordingRules' => 'Re-evaluate rules',
 			'liveTv.recordingInProgress' => 'Recording now',
 			'liveTv.recordingsCount' => ({required Object count}) => '${count} scheduled',
-			'liveTv.editRule' => 'Edit rule',
 			_ => null,
 		} ?? switch (path) {
+			'liveTv.editRule' => 'Edit rule',
 			'liveTv.editRuleAction' => 'Edit',
 			'liveTv.recordingRuleUpdated' => 'Recording rule updated',
 			'liveTv.guideReloadRequested' => 'Guide refresh requested',
@@ -10590,9 +10817,9 @@ extension on Translations {
 			'shaders.qualityHQ' => 'High Quality',
 			'shaders.mode' => 'Mode',
 			'shaders.importShader' => 'Import Shader',
-			'shaders.customShaderDescription' => 'Custom GLSL shader',
 			_ => null,
 		} ?? switch (path) {
+			'shaders.customShaderDescription' => 'Custom GLSL shader',
 			'shaders.shaderImported' => 'Shader imported',
 			'shaders.shaderImportFailed' => 'Failed to import shader',
 			'shaders.deleteShader' => 'Delete Shader',
@@ -11010,6 +11237,77 @@ extension on Translations {
 			'deepLinks.openAsProfile' => ({required Object name}) => 'Open as ${name}',
 			'deepLinks.copy' => 'Copy',
 			'deepLinks.copied' => 'Link copied',
+			'liveRadio.title' => 'Live Radio',
+			'liveRadio.nowPlaying' => 'Now Playing',
+			'liveRadio.liveBadge' => 'LIVE',
+			'liveRadio.jumpToLive' => 'Jump to Live',
+			'liveRadio.resumeStation' => ({required Object station}) => 'Resume ${station}',
+			'liveRadio.resumeLastPlayed' => 'Continue listening where you left off',
+			'liveRadio.searchPlaceholder' => 'Search stations, regions, or tags',
+			'liveRadio.filterAll' => 'All Stations',
+			'liveRadio.filterFavorites' => 'Favorites',
+			'liveRadio.filterFavoritesCount' => ({required Object count}) => 'Favorites (${count})',
+			'liveRadio.filterRecent' => 'Recently Played',
+			'liveRadio.filterRegion' => 'Region',
+			'liveRadio.filterRegionSelected' => ({required Object region}) => 'Region: ${region}',
+			'liveRadio.filterTag' => 'Tag',
+			'liveRadio.filterTagSelected' => ({required Object tag}) => 'Tag: ${tag}',
+			'liveRadio.allRegions' => 'All Regions',
+			'liveRadio.allTags' => 'All Tags',
+			'liveRadio.stationCount' => ({required Object count}) => '${count} stations',
+			'liveRadio.selectRegion' => 'Select Region',
+			'liveRadio.selectTag' => 'Select Tag',
+			'liveRadio.clearFilter' => 'Clear Filter',
+			'liveRadio.addFavorite' => 'Add to Favorites',
+			'liveRadio.removeFavorite' => 'Remove from Favorites',
+			'liveRadio.refreshCatalog' => 'Refresh Stations',
+			'liveRadio.noStationsTitle' => 'No stations found',
+			'liveRadio.noStationsDescription' => 'Try adjusting your search or filter selection.',
+			'liveRadio.unavailableTitle' => 'Live Radio is not connected',
+			'liveRadio.unavailableDescription' => 'Configure a RadioDeck server in Live Radio settings to start listening.',
+			'liveRadio.openSettings' => 'Radio Settings',
+			'liveRadio.selectStationPrompt' => 'Select a station to start listening',
+			'liveRadio.selectStationHint' => 'Browse the catalog to tune into live HLS streams with rolling timeshift.',
+			'liveRadio.rewind15s' => 'Rewind 15 seconds',
+			'liveRadio.forward15s' => 'Forward 15 seconds',
+			'liveRadio.stopPlayback' => 'Stop Radio',
+			'liveRadio.timeshiftBuffer' => 'Timeshift Buffer',
+			'liveRadio.bufferedWindow' => ({required Object duration}) => '${duration} buffered',
+			'liveRadio.sleepTimer' => 'Sleep Timer',
+			'liveRadio.sleepTimerActive' => ({required Object remaining}) => 'Sleep in ${remaining}',
+			'liveRadio.sleepTimerMinutes' => ({required Object minutes}) => '${minutes} minutes',
+			'liveRadio.sleepTimerOff' => 'Turn Off Sleep Timer',
+			'liveRadio.trackLog' => 'Track Log',
+			'liveRadio.trackLogEmpty' => 'No tracks logged for this session yet.',
+			'liveRadio.expandNowPlaying' => 'Open Now Playing Deck',
+			'liveRadio.buffering' => 'Connecting to station...',
+			'liveRadio.errorCatalogLoad' => 'Could not load the radio station catalog.',
+			'liveRadio.errorPlayback' => 'Playback failed for this station. Try tuning again.',
+			'liveRadio.errorAuthRequired' => 'Authentication is required to listen to this RadioDeck server.',
+			'liveRadio.errorConnectionFailed' => 'Could not connect to a valid RadioDeck server at that URL.',
+			'liveRadio.errorInvalidUrl' => 'Enter a valid http:// or https:// RadioDeck server URL.',
+			'liveRadio.settingsTitle' => 'Live Radio',
+			'liveRadio.settingsSubtitle' => 'RadioDeck auto-discovery and custom server override',
+			'liveRadio.connectionStatusSection' => 'Connection Status',
+			'liveRadio.sourceTierManual' => 'Custom RadioDeck Server',
+			'liveRadio.sourceTierDomain' => 'Auto-connected via Plex Domain',
+			'liveRadio.sourceTierBuildDefault' => 'Auto-connected via Default Server',
+			'liveRadio.sourceTierDisconnected' => 'Not Configured',
+			'liveRadio.activeServerUrl' => ({required Object url}) => 'Active URL: ${url}',
+			'liveRadio.authAuthenticated' => ({required Object role}) => 'Authenticated (${role})',
+			'liveRadio.authPublicAccess' => 'Connected (public listening enabled)',
+			'liveRadio.authUnauthenticated' => 'Not authenticated',
+			'liveRadio.customServerSection' => 'Custom Server Override',
+			'liveRadio.serverUrlLabel' => 'RadioDeck Server URL',
+			'liveRadio.serverUrlHint' => 'https://radio.example.com',
+			'liveRadio.apiTokenLabel' => 'API Token (Optional)',
+			'liveRadio.apiTokenHint' => 'Leave blank for Plex session exchange or public access',
+			'liveRadio.apiTokenSavedHint' => 'Saved token configured — enter a new token to replace',
+			'liveRadio.testAndSave' => 'Test & Save',
+			'liveRadio.testingConnection' => 'Testing...',
+			'liveRadio.resetToAutomatic' => 'Reset to Automatic',
+			'liveRadio.savedCustomServer' => 'Connected and saved custom RadioDeck server.',
+			'liveRadio.resetCustomServerSuccess' => 'Reset Live Radio to automatic discovery.',
 			_ => null,
 		};
 	}

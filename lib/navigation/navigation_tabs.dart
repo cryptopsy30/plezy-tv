@@ -6,7 +6,7 @@ import '../i18n/strings.g.dart';
 import '../utils/platform_detector.dart';
 
 /// Navigation tab identifiers
-enum NavigationTabId { discover, explore, libraries, liveTv, search, downloads, settings }
+enum NavigationTabId { discover, explore, libraries, liveTv, liveRadio, search, downloads, settings }
 
 /// Represents a navigation tab with its configuration
 class NavigationTab {
@@ -44,11 +44,13 @@ class NavigationTab {
   static List<NavigationTab> getVisibleTabs({
     required bool isOffline,
     bool hasLiveTv = false,
+    bool hasLiveRadio = false,
     bool hasExplore = false,
   }) {
     return allNavigationTabs.where((tab) {
       if (isOffline && tab.onlineOnly) return false;
       if (tab.id == NavigationTabId.liveTv && !hasLiveTv) return false;
+      if (tab.id == NavigationTabId.liveRadio && !hasLiveRadio) return false;
       if (tab.id == NavigationTabId.explore && !hasExplore) return false;
       if (tab.id == NavigationTabId.downloads && PlatformDetector.isAppleTV()) return false;
       return true;
@@ -63,10 +65,16 @@ class NavigationTab {
   static NavigationTabId resolveDefaultTab({
     required bool isOffline,
     required bool hasLiveTv,
+    bool hasLiveRadio = false,
     bool hasExplore = false,
     required NavigationTabId? preferredStartup,
   }) {
-    final tabs = getVisibleTabs(isOffline: isOffline, hasLiveTv: hasLiveTv, hasExplore: hasExplore);
+    final tabs = getVisibleTabs(
+      isOffline: isOffline,
+      hasLiveTv: hasLiveTv,
+      hasLiveRadio: hasLiveRadio,
+      hasExplore: hasExplore,
+    );
     if (isOffline && tabs.any((t) => t.id == NavigationTabId.downloads)) {
       return NavigationTabId.downloads;
     }
@@ -84,6 +92,7 @@ const startupSectionTabs = [
   NavigationTabId.discover,
   NavigationTabId.libraries,
   NavigationTabId.liveTv,
+  NavigationTabId.liveRadio,
   NavigationTabId.explore,
   NavigationTabId.search,
 ];
@@ -93,6 +102,7 @@ String _getHomeLabel() => t.common.home;
 String _getExploreLabel() => t.navigation.explore;
 String _getLibrariesLabel() => t.navigation.libraries;
 String _getLiveTvLabel() => t.navigation.liveTv;
+String _getLiveRadioLabel() => t.navigation.liveRadio;
 String _getSearchLabel() => t.common.search;
 String _getDownloadsLabel() => t.navigation.downloads;
 String _getSettingsLabel() => t.common.settings;
@@ -107,6 +117,12 @@ const allNavigationTabs = [
     getLabel: _getLibrariesLabel,
   ),
   NavigationTab(id: NavigationTabId.liveTv, onlineOnly: true, icon: Symbols.live_tv_rounded, getLabel: _getLiveTvLabel),
+  NavigationTab(
+    id: NavigationTabId.liveRadio,
+    onlineOnly: true,
+    icon: Symbols.radio_rounded,
+    getLabel: _getLiveRadioLabel,
+  ),
   NavigationTab(
     id: NavigationTabId.explore,
     onlineOnly: true,
