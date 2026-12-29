@@ -365,13 +365,7 @@ android {
   }
 
   signingConfigs {
-    getByName("debug") {
-      enableV1Signing = true
-      enableV2Signing = true
-    }
     create("release") {
-      enableV1Signing = true
-      enableV2Signing = true
       val keystorePropertiesFile = rootProject.file("key.properties")
       if (keystorePropertiesFile.exists()) {
         val keystoreProperties = Properties()

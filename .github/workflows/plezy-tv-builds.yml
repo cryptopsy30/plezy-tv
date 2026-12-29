@@ -334,7 +334,6 @@ jobs:
             echo "=== Verifying ${apk} ==="
             sig_out="$(apksigner verify --verbose --min-sdk-version 25 "$apk")"
             echo "$sig_out"
-            grep -Fq "Verified using v1 scheme (JAR signing): true" <<< "$sig_out"
             grep -Fq "Verified using v2 scheme (APK Signature Scheme v2): true" <<< "$sig_out"
 
             badging="$(aapt2 dump badging "$apk" | head -n 5)"
