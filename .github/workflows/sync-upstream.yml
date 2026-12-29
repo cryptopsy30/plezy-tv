@@ -47,11 +47,42 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN || github.token }}
           DRY_RUN: ${{ inputs.dry_run || false }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
 
           git remote add upstream "https://github.com/${UPSTREAM_REPO}.git"
-          git fetch --no-tags upstream "${UPSTREAM_BRANCH}:refs/remotes/upstream/${UPSTREAM_BRANCH}"
+
+          # Shared GitHub Actions runner IPs occasionally hit anonymous HTTP 403/429/5xx
+          # rate limits when fetching public upstream repos. Retry with backoff, and on
+          # scheduled runs skip cleanly instead of triggering false-alarm failure emails.
+          FETCH_OK=false
+          for attempt in 1 2 3; do
+            if git fetch --no-tags upstream "${UPSTREAM_BRANCH}:refs/remotes/upstream/${UPSTREAM_BRANCH}"; then
+              FETCH_OK=true
+              break
+            fi
+            if [[ "$attempt" -lt 3 ]]; then
+              SLEEP_SECS=$((attempt * 10))
+              echo "::warning::git fetch from ${UPSTREAM_REPO} failed (attempt ${attempt}/3); retrying in ${SLEEP_SECS}s..."
+              sleep "$SLEEP_SECS"
+            fi
+          done
+
+          if [[ "$FETCH_OK" != "true" ]]; then
+            if [[ "$EVENT_NAME" == "schedule" ]]; then
+              echo "has_updates=skipped" >> "$GITHUB_OUTPUT"
+              echo "::warning::Could not fetch ${UPSTREAM_REPO} after 3 attempts; skipping this scheduled run until the next cron cycle."
+              {
+                echo "### Upstream Sync: Skipped (Upstream Fetch Unavailable)"
+                echo ""
+                echo "Could not fetch \`${UPSTREAM_REPO}@${UPSTREAM_BRANCH}\` after 3 attempts (likely a transient GitHub HTTP 403/rate-limit or network error on the runner). Leaving \`${TARGET_BRANCH}\` untouched; the next scheduled run will retry automatically."
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "::error::Failed to fetch ${UPSTREAM_REPO} after 3 attempts."
+            exit 1
+          fi
 
           UPSTREAM_SHA="$(git rev-parse "refs/remotes/upstream/${UPSTREAM_BRANCH}")"
           UPSTREAM_SHORT="${UPSTREAM_SHA:0:9}"
