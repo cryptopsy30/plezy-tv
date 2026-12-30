@@ -1,8 +1,10 @@
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
+import '../../../../focus/dpad_navigator.dart';
 import '../../../../i18n/strings.g.dart';
 import '../../../../models/livetv_channel.dart';
 import '../../../../models/livetv_guide/live_tv_guide_models.dart';
@@ -85,7 +87,9 @@ class TransparentEpgOverlay extends StatefulWidget {
 }
 
 class _TransparentEpgOverlayState extends State<TransparentEpgOverlay> {
+  final FocusNode _toolbarFocusNode = FocusNode(debugLabel: 'transparent_epg_toolbar');
   final FocusNode _gridFocusNode = FocusNode(debugLabel: 'transparent_epg_grid');
+  int _focusedToolbarIndex = 0;
   LiveTvChannel? _focusedChannel;
   LiveTvProgram? _focusedProgram;
 
@@ -100,8 +104,62 @@ class _TransparentEpgOverlayState extends State<TransparentEpgOverlay> {
 
   @override
   void dispose() {
+    _toolbarFocusNode.dispose();
     _gridFocusNode.dispose();
     super.dispose();
+  }
+
+  List<_TransparentToolbarAction> _toolbarActions() {
+    return [
+      if (widget.onOpenSearch != null) _TransparentToolbarAction(id: 'search', onActivate: widget.onOpenSearch!),
+      if (widget.onCycleChannelSort != null)
+        _TransparentToolbarAction(id: 'sort', onActivate: widget.onCycleChannelSort!),
+      if (widget.onEnterPip != null) _TransparentToolbarAction(id: 'pip', onActivate: widget.onEnterPip!),
+      _TransparentToolbarAction(id: 'preview_guide', onActivate: widget.onOpenPreviewGuide),
+      _TransparentToolbarAction(id: 'quick_settings', onActivate: widget.onOpenQuickSettings),
+      _TransparentToolbarAction(id: 'exit', onActivate: widget.onExitLiveTv),
+    ];
+  }
+
+  void _focusToolbar() {
+    final actions = _toolbarActions();
+    if (actions.isEmpty) return;
+    setState(() => _focusedToolbarIndex = 0);
+    _toolbarFocusNode.requestFocus();
+  }
+
+  void _returnFocusToGrid() {
+    _gridFocusNode.requestFocus();
+  }
+
+  KeyEventResult _handleToolbarKey(FocusNode _, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) return KeyEventResult.ignored;
+    final actions = _toolbarActions();
+    if (actions.isEmpty) return KeyEventResult.ignored;
+    final clampedIndex = _focusedToolbarIndex.clamp(0, actions.length - 1);
+    final key = event.logicalKey;
+
+    if (key == LogicalKeyboardKey.arrowLeft) {
+      if (clampedIndex > 0) {
+        setState(() => _focusedToolbarIndex = clampedIndex - 1);
+      }
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowRight) {
+      if (clampedIndex < actions.length - 1) {
+        setState(() => _focusedToolbarIndex = clampedIndex + 1);
+      }
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowDown || (key.isBackKey && event is KeyDownEvent)) {
+      _returnFocusToGrid();
+      return KeyEventResult.handled;
+    }
+    if (key.isSelectKey && event is KeyDownEvent) {
+      actions[clampedIndex].onActivate();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
   }
 
   @override
@@ -111,71 +169,97 @@ class _TransparentEpgOverlayState extends State<TransparentEpgOverlay> {
     final timeRange = formatProgramTimeRange(activeProgram);
     final isCompact = MediaQuery.sizeOf(context).width < 760;
 
-    final actionButtons = Wrap(
-      spacing: 8,
-      runSpacing: 6,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        if (widget.onOpenSearch != null)
+    final actions = _toolbarActions();
+    final toolbarFocused = _toolbarFocusNode.hasFocus;
+    final focusedId = toolbarFocused && actions.isNotEmpty
+        ? actions[_focusedToolbarIndex.clamp(0, actions.length - 1)].id
+        : null;
+
+    final actionButtons = Focus(
+      focusNode: _toolbarFocusNode,
+      onFocusChange: (_) {
+        if (mounted) setState(() {});
+      },
+      onKeyEvent: _handleToolbarKey,
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          if (widget.onOpenSearch != null)
+            _HeaderActionButton(
+              icon: Symbols.search_rounded,
+              tooltip: t.liveTvGuide.searchGuide,
+              focused: focusedId == 'search',
+              focusColor: widget.accentColor,
+              onTap: widget.onOpenSearch!,
+            ),
+          if (widget.onCycleChannelSort != null)
+            _HeaderActionButton(
+              icon: Symbols.sort_rounded,
+              tooltip: t.liveTvGuide.sortTooltip(order: liveTvChannelSortLabel(widget.channelSortOrder)),
+              accentColor: widget.channelSortOrder != LiveTvChannelSortOrder.custom ? widget.accentColor : null,
+              focused: focusedId == 'sort',
+              focusColor: widget.accentColor,
+              onTap: widget.onCycleChannelSort!,
+            ),
+          if (widget.onEnterPip != null)
+            _HeaderActionButton(
+              icon: Symbols.picture_in_picture_alt_rounded,
+              tooltip: t.liveTvGuide.pictureInPicture,
+              focused: focusedId == 'pip',
+              focusColor: widget.accentColor,
+              onTap: widget.onEnterPip!,
+            ),
           _HeaderActionButton(
-            icon: Symbols.search_rounded,
-            tooltip: t.liveTvGuide.searchGuide,
-            onTap: widget.onOpenSearch!,
+            icon: Symbols.featured_video_rounded,
+            tooltip: t.liveTvGuide.previewGuide,
+            focused: focusedId == 'preview_guide',
+            focusColor: widget.accentColor,
+            onTap: widget.onOpenPreviewGuide,
           ),
-        if (widget.onCycleChannelSort != null)
           _HeaderActionButton(
-            icon: Symbols.sort_rounded,
-            tooltip: t.liveTvGuide.sortTooltip(order: liveTvChannelSortLabel(widget.channelSortOrder)),
-            accentColor: widget.channelSortOrder != LiveTvChannelSortOrder.custom ? widget.accentColor : null,
-            onTap: widget.onCycleChannelSort!,
+            icon: Symbols.tune_rounded,
+            tooltip: t.liveTvGuide.quickSettings,
+            focused: focusedId == 'quick_settings',
+            focusColor: widget.accentColor,
+            onTap: widget.onOpenQuickSettings,
           ),
-        if (widget.onEnterPip != null)
-          _HeaderActionButton(
-            icon: Symbols.picture_in_picture_alt_rounded,
-            tooltip: t.liveTvGuide.pictureInPicture,
-            onTap: widget.onEnterPip!,
-          ),
-        _HeaderActionButton(
-          icon: Symbols.featured_video_rounded,
-          tooltip: t.liveTvGuide.previewGuide,
-          onTap: widget.onOpenPreviewGuide,
-        ),
-        _HeaderActionButton(
-          icon: Symbols.tune_rounded,
-          tooltip: t.liveTvGuide.quickSettings,
-          onTap: widget.onOpenQuickSettings,
-        ),
-        ClickableCursor(
-          child: GestureDetector(
-            onTap: widget.onExitLiveTv,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-              decoration: const BoxDecoration(
-                color: Color(0x28FFFFFF),
-                borderRadius: BorderRadius.all(Radius.circular(8)),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const AppIcon(Symbols.arrow_back_rounded, size: 16, color: LiveTvGuidePalette.textPrimary),
-                  const SizedBox(width: 6),
-                  Text(
-                    t.liveTvGuide.exitLiveTv,
-                    style: const TextStyle(
-                      color: LiveTvGuidePalette.textPrimary,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
+          ClickableCursor(
+            child: GestureDetector(
+              onTap: widget.onExitLiveTv,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                decoration: BoxDecoration(
+                  color: focusedId == 'exit' ? LiveTvGuidePalette.cellFocused : const Color(0x28FFFFFF),
+                  borderRadius: const BorderRadius.all(Radius.circular(8)),
+                  border: focusedId == 'exit'
+                      ? Border.fromBorderSide(BorderSide(color: widget.accentColor, width: 2))
+                      : null,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const AppIcon(Symbols.arrow_back_rounded, size: 16, color: LiveTvGuidePalette.textPrimary),
+                    const SizedBox(width: 6),
+                    Text(
+                      t.liveTvGuide.exitLiveTv,
+                      style: const TextStyle(
+                        color: LiveTvGuidePalette.textPrimary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
-        ),
-        const SystemClock(
-          style: TextStyle(color: LiveTvGuidePalette.textPrimary, fontSize: 14, fontWeight: FontWeight.w700),
-        ),
-      ],
+          const SystemClock(
+            style: TextStyle(color: LiveTvGuidePalette.textPrimary, fontSize: 14, fontWeight: FontWeight.w700),
+          ),
+        ],
+      ),
     );
 
     final synopsisRow = Row(
@@ -277,6 +361,7 @@ class _TransparentEpgOverlayState extends State<TransparentEpgOverlay> {
                   });
                 },
                 onNavigateLeftEdge: widget.onOpenSideChannelList,
+                onNavigateTopEdge: _focusToolbar,
                 onShiftTimeHours: widget.onShiftTimeHours,
                 onJumpToNow: widget.onJumpToNow,
               ),
@@ -296,13 +381,29 @@ class _TransparentEpgOverlayState extends State<TransparentEpgOverlay> {
   }
 }
 
+class _TransparentToolbarAction {
+  final String id;
+  final VoidCallback onActivate;
+
+  const _TransparentToolbarAction({required this.id, required this.onActivate});
+}
+
 class _HeaderActionButton extends StatelessWidget {
   final IconData icon;
   final String tooltip;
   final Color? accentColor;
+  final bool focused;
+  final Color focusColor;
   final VoidCallback onTap;
 
-  const _HeaderActionButton({required this.icon, required this.tooltip, this.accentColor, required this.onTap});
+  const _HeaderActionButton({
+    required this.icon,
+    required this.tooltip,
+    this.accentColor,
+    this.focused = false,
+    this.focusColor = LiveTvGuidePalette.accent,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -315,9 +416,13 @@ class _HeaderActionButton extends StatelessWidget {
             width: 34,
             height: 34,
             decoration: BoxDecoration(
-              color: const Color(0x28FFFFFF),
+              color: focused ? LiveTvGuidePalette.cellFocused : const Color(0x28FFFFFF),
               borderRadius: const BorderRadius.all(Radius.circular(8)),
-              border: accentColor != null ? Border.fromBorderSide(BorderSide(color: accentColor!)) : null,
+              border: focused
+                  ? Border.fromBorderSide(BorderSide(color: focusColor, width: 2))
+                  : accentColor != null
+                  ? Border.fromBorderSide(BorderSide(color: accentColor!))
+                  : null,
             ),
             alignment: Alignment.center,
             child: AppIcon(icon, size: 18, color: accentColor ?? LiveTvGuidePalette.textPrimary),

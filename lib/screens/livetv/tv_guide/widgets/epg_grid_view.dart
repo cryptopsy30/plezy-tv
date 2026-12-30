@@ -39,6 +39,7 @@ class EpgGridView extends StatefulWidget {
   final void Function(LiveTvChannel channel, LiveTvProgram program)? onProgramOptions;
   final void Function(LiveTvChannel channel, LiveTvProgram? program)? onFocusChanged;
   final VoidCallback? onNavigateLeftEdge;
+  final VoidCallback? onNavigateTopEdge;
   final ValueChanged<int>? onShiftTimeHours;
   final VoidCallback? onJumpToNow;
 
@@ -57,6 +58,7 @@ class EpgGridView extends StatefulWidget {
     this.onProgramOptions,
     this.onFocusChanged,
     this.onNavigateLeftEdge,
+    this.onNavigateTopEdge,
     this.onShiftTimeHours,
     this.onJumpToNow,
     this.transparentCells = false,
@@ -267,6 +269,8 @@ class _EpgGridViewState extends State<EpgGridView> {
         });
         _scrollRowIntoView(_focusedRow);
         _notifyFocus();
+      } else if (widget.onNavigateTopEdge != null) {
+        widget.onNavigateTopEdge!();
       }
       return KeyEventResult.handled;
     }
