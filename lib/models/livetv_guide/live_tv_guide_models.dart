@@ -41,12 +41,14 @@ enum LiveTvOverlayMode {
 
 /// Configurable opening view when first entering the Live TV section.
 enum LiveTvDefaultView {
+  bottomInfoBar,
   previewGuide,
   transparentEpg,
   sideChannelList,
   fullscreen;
 
   LiveTvOverlayMode toOverlayMode() => switch (this) {
+    LiveTvDefaultView.bottomInfoBar => LiveTvOverlayMode.bottomInfoBar,
     LiveTvDefaultView.previewGuide => LiveTvOverlayMode.previewGuide,
     LiveTvDefaultView.transparentEpg => LiveTvOverlayMode.transparentEpg,
     LiveTvDefaultView.sideChannelList => LiveTvOverlayMode.sideChannelList,
@@ -57,7 +59,7 @@ enum LiveTvDefaultView {
     for (final v in values) {
       if (v.name == value) return v;
     }
-    return LiveTvDefaultView.previewGuide;
+    return LiveTvDefaultView.bottomInfoBar;
   }
 }
 

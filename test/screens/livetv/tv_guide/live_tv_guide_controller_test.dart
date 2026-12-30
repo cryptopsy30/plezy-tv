@@ -53,12 +53,16 @@ void main() {
     final controller = LiveTvGuideController();
     addTearDown(controller.dispose);
 
-    expect(controller.mode, LiveTvOverlayMode.previewGuide);
+    expect(controller.defaultView, LiveTvDefaultView.bottomInfoBar);
+    expect(controller.mode, LiveTvOverlayMode.bottomInfoBar);
 
-    // Fullscreen -> 1st Back opens Transparent EPG
-    controller.enterFullscreen();
+    // Back from initial Bottom Info Bar dismisses HUD into Fullscreen
     final t0 = DateTime(2026, 11, 30, 12, 0, 0);
     expect(controller.handleBackPressed(now: t0), isFalse);
+    expect(controller.mode, LiveTvOverlayMode.fullscreen);
+
+    // Fullscreen -> 1st Back opens Transparent EPG
+    expect(controller.handleBackPressed(now: t0.add(const Duration(milliseconds: 100))), isFalse);
     expect(controller.mode, LiveTvOverlayMode.transparentEpg);
 
     // Back from Transparent EPG returns to Fullscreen
@@ -111,13 +115,20 @@ void main() {
     );
   });
 
-  test('default opening view persists and initializes controller mode on creation', () async {
+  test('default opening view defaults to bottomInfoBar, persists, and initializes controller mode', () async {
     final prefs = await SharedPreferences.getInstance();
     final store = LiveTvHistoryStore(prefs);
+    expect(store.defaultView, LiveTvDefaultView.bottomInfoBar);
+    expect(LiveTvDefaultView.fromStorage(null), LiveTvDefaultView.bottomInfoBar);
+    expect(LiveTvDefaultView.fromStorage('unknown_mode'), LiveTvDefaultView.bottomInfoBar);
+    expect(LiveTvDefaultView.fromStorage('bottomInfoBar'), LiveTvDefaultView.bottomInfoBar);
+    expect(LiveTvDefaultView.bottomInfoBar.toOverlayMode(), LiveTvOverlayMode.bottomInfoBar);
+
     final first = LiveTvGuideController(historyStore: store);
     addTearDown(first.dispose);
 
-    expect(first.mode, LiveTvOverlayMode.previewGuide);
+    expect(first.defaultView, LiveTvDefaultView.bottomInfoBar);
+    expect(first.mode, LiveTvOverlayMode.bottomInfoBar);
     await first.setDefaultView(LiveTvDefaultView.fullscreen);
     expect(store.defaultView, LiveTvDefaultView.fullscreen);
 
@@ -125,6 +136,39 @@ void main() {
     addTearDown(reopened.dispose);
     expect(reopened.mode, LiveTvOverlayMode.fullscreen);
   });
+
+  test(
+    'resolveInitialPreviewChannel resumes last watched channel, falling back to recent then first channel',
+    () async {
+      final prefs = await SharedPreferences.getInstance();
+      final store = LiveTvHistoryStore(prefs);
+      final controller = LiveTvGuideController(historyStore: store);
+      addTearDown(controller.dispose);
+
+      expect(controller.resolveInitialPreviewChannel(), isNull);
+
+      final c1 = _ch('1', '2.1', 'NBC');
+      final c2 = _ch('2', '4.1', 'CBS');
+      final c3 = _ch('3', '7.1', 'ABC');
+      controller.seedForTest(channels: [c1, c2, c3]);
+
+      // Fresh history -> falls back to first visible channel.
+      expect(controller.resolveInitialPreviewChannel()?.key, '1');
+
+      // Watched c2 then c3 -> resumes c3 (last watched).
+      await store.recordChannelWatched(liveTvChannelScopeKey(c2));
+      await store.recordChannelWatched(liveTvChannelScopeKey(c3));
+      expect(controller.resolveInitialPreviewChannel()?.key, '3');
+
+      // If last watched channel c3 is hidden/unavailable, falls back to most recent available channel (c2).
+      await controller.toggleChannelHidden(c3);
+      expect(controller.resolveInitialPreviewChannel()?.key, '2');
+
+      // If lastChannelKey is cleared/stale while recents remain unavailable, falls back to first visible channel (c1).
+      await controller.toggleChannelHidden(c2);
+      expect(controller.resolveInitialPreviewChannel()?.key, '1');
+    },
+  );
 
   test('smart EPG genre groups, custom groups CRUD, hidden channels, reordering, and search work cleanly', () async {
     final prefs = await SharedPreferences.getInstance();

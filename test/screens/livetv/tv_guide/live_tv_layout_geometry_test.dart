@@ -128,6 +128,12 @@ void main() {
             await tester.pump();
             await tester.pump();
 
+            // Starts in Bottom Info Bar over full-screen video by default; switch to Preview Guide to verify cutout rect.
+            expect(find.byType(BottomInfoBar), findsOneWidget);
+            guide.enterPreviewGuide();
+            await tester.pump();
+            await tester.pump();
+
             // 1. Preview Guide: native setVideoRect must exactly match PreviewVideoLayout physical pixels.
             expect(find.byType(PreviewGuideOverlay), findsOneWidget);
             expect(sentRects, isNotEmpty);

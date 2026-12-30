@@ -595,4 +595,88 @@ class _GroupSwitchPreviewHarnessState extends State<_GroupSwitchPreviewHarness> 
       onExitLiveTv: () {},
     );
   }
+
+  testWidgets('EpgGridView syncs focus and scrolls to playingChannel after async tune unless user moved focus', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final now = DateTime.now();
+    final nowEpoch = now.millisecondsSinceEpoch ~/ 1000;
+    final channels = [
+      for (var i = 1; i <= 25; i++) LiveTvChannel(key: '$i', number: '$i.1', callSign: 'CH $i', title: 'CH $i'),
+    ];
+    List<LiveTvProgram> programsFor(LiveTvChannel ch) => [
+      LiveTvProgram(
+        title: 'Show ${ch.key}',
+        beginsAt: nowEpoch - 600,
+        endsAt: nowEpoch + 1200,
+        channelIdentifier: ch.key,
+      ),
+    ];
+
+    LiveTvChannel? selectedChannel;
+    Widget buildOverlay({required Key key, required LiveTvChannel? playing}) {
+      return TranslationProvider(
+        child: MaterialApp(
+          home: Scaffold(
+            body: TransparentEpgOverlay(
+              key: key,
+              channels: channels,
+              programsForChannel: programsFor,
+              isFavorite: (_) => false,
+              playingChannel: playing,
+              gridStart: now.subtract(const Duration(minutes: 30)),
+              gridEnd: now.add(const Duration(hours: 3)),
+              isLoadingPrograms: false,
+              opacity: 0.85,
+              enableBlur: false,
+              onSelectChannel: (ch) => selectedChannel = ch,
+              onToggleFavorite: (_) {},
+              onOpenSideChannelList: () {},
+              onOpenPreviewGuide: () {},
+              onOpenQuickSettings: () {},
+              onExitLiveTv: () {},
+              onShiftTimeHours: (_) {},
+              onJumpToNow: () {},
+            ),
+          ),
+        ),
+      );
+    }
+
+    // Case 1: No manual focus movement before async tune finishes -> jumps & scrolls to CH 25.
+    await tester.pumpWidget(buildOverlay(key: const ValueKey('auto_sync'), playing: null));
+    await tester.pump();
+    expect(find.text('CH 25'), findsNothing);
+
+    await tester.pumpWidget(buildOverlay(key: const ValueKey('auto_sync'), playing: channels[24]));
+    await tester.pump();
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('CH 25'), findsWidgets);
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pump();
+    expect(selectedChannel?.key, '25');
+
+    // Case 2: User manually presses Down to CH 2 before async tune finishes -> preserves manual focus on CH 2.
+    selectedChannel = null;
+    await tester.pumpWidget(buildOverlay(key: const ValueKey('manual_move'), playing: null));
+    await tester.pump();
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+
+    await tester.pumpWidget(buildOverlay(key: const ValueKey('manual_move'), playing: channels[24]));
+    await tester.pump();
+    await tester.pump();
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pump();
+    expect(selectedChannel?.key, '2');
+  });
 }
