@@ -97,9 +97,33 @@ class _TransparentEpgOverlayState extends State<TransparentEpgOverlay> {
   void initState() {
     super.initState();
     _focusedChannel = widget.playingChannel ?? widget.channels.firstOrNull;
+    _scheduleGridFocusIfEligible();
+  }
+
+  bool _canRequestGridFocus() {
+    if (!mounted || widget.channels.isEmpty || _toolbarFocusNode.hasFocus) return false;
+    if (ModalRoute.of(context)?.isCurrent == false) return false;
+    final primary = FocusManager.instance.primaryFocus;
+    return primary == null || primary is FocusScopeNode || primary == _gridFocusNode;
+  }
+
+  void _scheduleGridFocusIfEligible() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _gridFocusNode.requestFocus();
+      if (_canRequestGridFocus()) {
+        _gridFocusNode.requestFocus();
+      }
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant TransparentEpgOverlay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.channels.isEmpty && widget.channels.isNotEmpty) {
+      _focusedChannel ??= widget.playingChannel ?? widget.channels.firstOrNull;
+      if (!_toolbarFocusNode.hasFocus) {
+        _scheduleGridFocusIfEligible();
+      }
+    }
   }
 
   @override
@@ -124,7 +148,9 @@ class _TransparentEpgOverlayState extends State<TransparentEpgOverlay> {
   void _focusToolbar() {
     final actions = _toolbarActions();
     if (actions.isEmpty) return;
-    setState(() => _focusedToolbarIndex = 0);
+    final preferredIdx = actions.indexWhere((a) => a.id == 'search');
+    final fallbackIdx = preferredIdx >= 0 ? preferredIdx : actions.indexWhere((a) => a.id == 'sort');
+    setState(() => _focusedToolbarIndex = fallbackIdx >= 0 ? fallbackIdx : 0);
     _toolbarFocusNode.requestFocus();
   }
 

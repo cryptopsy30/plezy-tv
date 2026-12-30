@@ -162,9 +162,39 @@ class _PreviewGuideOverlayState extends State<PreviewGuideOverlay> {
     _focusedChannel = widget.playingChannel ?? widget.channels.firstOrNull;
     final groupIdx = widget.groups.indexWhere((g) => g.id == widget.selectedGroupId);
     if (groupIdx >= 0) _focusedGroupIndex = groupIdx;
+    _scheduleGridFocusIfEligible();
+  }
+
+  bool _canRequestGridFocus() {
+    if (!mounted || widget.isLoadingChannels || widget.channels.isEmpty || widget.sidebarExpanded) return false;
+    if (_sidebarFocusNode.hasFocus || _toolbarFocusNode.hasFocus) return false;
+    if (ModalRoute.of(context)?.isCurrent == false) return false;
+    final primary = FocusManager.instance.primaryFocus;
+    return primary == null || primary is FocusScopeNode || primary == _gridFocusNode;
+  }
+
+  void _scheduleGridFocusIfEligible() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _gridFocusNode.requestFocus();
+      if (_canRequestGridFocus()) {
+        _gridFocusNode.requestFocus();
+      }
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant PreviewGuideOverlay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // EpgGridView is unmounted while channels are loading or empty, so the
+    // initial post-frame requestFocus() cannot keep _gridFocusNode focused across
+    // async loads/reloads. Re-acquire grid focus once channels become available,
+    // without stealing focus from the sidebar, toolbar, or another overlay/route.
+    if ((oldWidget.isLoadingChannels && !widget.isLoadingChannels) ||
+        (oldWidget.channels.isEmpty && widget.channels.isNotEmpty)) {
+      _focusedChannel ??= widget.playingChannel ?? widget.channels.firstOrNull;
+      if (!widget.sidebarExpanded && !_sidebarFocusNode.hasFocus && !_toolbarFocusNode.hasFocus) {
+        _scheduleGridFocusIfEligible();
+      }
+    }
   }
 
   @override

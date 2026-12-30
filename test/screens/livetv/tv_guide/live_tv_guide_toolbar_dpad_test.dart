@@ -249,4 +249,350 @@ void main() {
     await tester.pump();
     expect(selectedCount, 1);
   });
+
+  testWidgets(
+    'PreviewGuideOverlay acquires grid focus after async channel load so D-pad Up immediately reaches Search',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 720);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final channels = sampleChannels();
+      final programs = samplePrograms();
+      final now = DateTime.now();
+      var searchOpened = 0;
+      var selectedCount = 0;
+
+      Widget buildOverlay({required bool isLoadingChannels, required List<LiveTvChannel> loadedChannels}) {
+        return TranslationProvider(
+          child: MaterialApp(
+            home: Scaffold(
+              body: PreviewGuideOverlay(
+                groups: [
+                  LiveTvGuideGroup(
+                    id: 'all',
+                    label: 'All Channels',
+                    kind: LiveTvGuideGroupKind.all,
+                    channelCount: loadedChannels.length,
+                  ),
+                ],
+                selectedGroupId: 'all',
+                channels: loadedChannels,
+                programsForChannel: programs,
+                isFavorite: (_) => false,
+                playingChannel: loadedChannels.firstOrNull,
+                isTuning: false,
+                gridStart: now.subtract(const Duration(minutes: 30)),
+                gridEnd: now.add(const Duration(hours: 3)),
+                isLoadingChannels: isLoadingChannels,
+                isLoadingPrograms: false,
+                loadError: null,
+                sidebarExpanded: false,
+                onSidebarExpandedChanged: (_) {},
+                onSelectGroup: (_) {},
+                onSelectChannel: (_) => selectedCount++,
+                onFocusChannel: (_) {},
+                onToggleFavorite: (_) {},
+                onExpandPreviewToFullScreen: () {},
+                onOpenSearch: () => searchOpened++,
+                onCycleChannelSort: () {},
+                onOpenQuickSettings: () {},
+                onShiftTimeHours: (_) {},
+                onJumpToNow: () {},
+                onReloadGuide: () {},
+                onExitLiveTv: () {},
+              ),
+            ),
+          ),
+        );
+      }
+
+      // Mount while guide channels are still loading asynchronously, then complete load,
+      // then simulate an async guide reload before any toolbar interaction.
+      await tester.pumpWidget(buildOverlay(isLoadingChannels: true, loadedChannels: const []));
+      await tester.pump();
+      await tester.pumpWidget(buildOverlay(isLoadingChannels: false, loadedChannels: channels));
+      await tester.pump();
+      await tester.pumpWidget(buildOverlay(isLoadingChannels: true, loadedChannels: const []));
+      await tester.pump();
+      await tester.pumpWidget(buildOverlay(isLoadingChannels: false, loadedChannels: channels));
+      await tester.pump();
+
+      // Without any manual tap/focus call, pressing Up from row 0 moves focus to Search in the top toolbar.
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pump();
+      expect(searchOpened, 1);
+      expect(selectedCount, 0);
+
+      // Down returns focus to the grid so Select tunes the channel.
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pump();
+      expect(selectedCount, 1);
+    },
+  );
+
+  testWidgets(
+    'TransparentEpgOverlay acquires grid focus after async channel load so D-pad Up reaches Search and Down returns to grid',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 720);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final channels = sampleChannels();
+      final programs = samplePrograms();
+      final now = DateTime.now();
+      var searchOpened = 0;
+      var selectedCount = 0;
+
+      Widget buildOverlay(List<LiveTvChannel> loadedChannels) {
+        return TranslationProvider(
+          child: MaterialApp(
+            home: Scaffold(
+              body: TransparentEpgOverlay(
+                channels: loadedChannels,
+                programsForChannel: programs,
+                isFavorite: (_) => false,
+                playingChannel: loadedChannels.firstOrNull,
+                gridStart: now.subtract(const Duration(minutes: 30)),
+                gridEnd: now.add(const Duration(hours: 3)),
+                isLoadingPrograms: false,
+                opacity: 0.85,
+                enableBlur: false,
+                onSelectChannel: (_) => selectedCount++,
+                onToggleFavorite: (_) {},
+                onOpenSideChannelList: () {},
+                onOpenPreviewGuide: () {},
+                onOpenQuickSettings: () {},
+                onOpenSearch: () => searchOpened++,
+                onCycleChannelSort: () {},
+                onExitLiveTv: () {},
+                onShiftTimeHours: (_) {},
+                onJumpToNow: () {},
+              ),
+            ),
+          ),
+        );
+      }
+
+      // Mount with empty channels, populate asynchronously, and survive an empty -> populated cycle.
+      await tester.pumpWidget(buildOverlay(const []));
+      await tester.pump();
+      await tester.pumpWidget(buildOverlay(channels));
+      await tester.pump();
+      await tester.pumpWidget(buildOverlay(const []));
+      await tester.pump();
+      await tester.pumpWidget(buildOverlay(channels));
+      await tester.pump();
+
+      // Pressing Up from row 0 focuses Search in the top toolbar.
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pump();
+      expect(searchOpened, 1);
+      expect(selectedCount, 0);
+
+      // Pressing Down returns focus to the EPG grid.
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pump();
+      expect(selectedCount, 1);
+    },
+  );
+
+  testWidgets('PreviewGuideOverlay does not steal focus from a sibling overlay when async channel load finishes', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final channels = sampleChannels();
+    final programs = samplePrograms();
+    final now = DateTime.now();
+    final siblingFocusNode = FocusNode(debugLabel: 'sibling_overlay');
+    addTearDown(siblingFocusNode.dispose);
+
+    Widget buildStack({required bool isLoadingChannels, required List<LiveTvChannel> loadedChannels}) {
+      return TranslationProvider(
+        child: MaterialApp(
+          home: Scaffold(
+            body: Stack(
+              children: [
+                PreviewGuideOverlay(
+                  groups: [
+                    LiveTvGuideGroup(
+                      id: 'all',
+                      label: 'All Channels',
+                      kind: LiveTvGuideGroupKind.all,
+                      channelCount: loadedChannels.length,
+                    ),
+                  ],
+                  selectedGroupId: 'all',
+                  channels: loadedChannels,
+                  programsForChannel: programs,
+                  isFavorite: (_) => false,
+                  playingChannel: loadedChannels.firstOrNull,
+                  isTuning: false,
+                  gridStart: now.subtract(const Duration(minutes: 30)),
+                  gridEnd: now.add(const Duration(hours: 3)),
+                  isLoadingChannels: isLoadingChannels,
+                  isLoadingPrograms: false,
+                  loadError: null,
+                  sidebarExpanded: false,
+                  onSidebarExpandedChanged: (_) {},
+                  onSelectGroup: (_) {},
+                  onSelectChannel: (_) {},
+                  onFocusChannel: (_) {},
+                  onToggleFavorite: (_) {},
+                  onExpandPreviewToFullScreen: () {},
+                  onOpenSearch: () {},
+                  onCycleChannelSort: () {},
+                  onOpenQuickSettings: () {},
+                  onShiftTimeHours: (_) {},
+                  onJumpToNow: () {},
+                  onReloadGuide: () {},
+                  onExitLiveTv: () {},
+                ),
+                Focus(focusNode: siblingFocusNode, autofocus: true, child: const SizedBox.expand()),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    await tester.pumpWidget(buildStack(isLoadingChannels: true, loadedChannels: const []));
+    await tester.pump();
+    expect(siblingFocusNode.hasFocus, isTrue);
+
+    await tester.pumpWidget(buildStack(isLoadingChannels: false, loadedChannels: channels));
+    await tester.pump();
+    expect(siblingFocusNode.hasFocus, isTrue);
+  });
+
+  testWidgets('PreviewGuideOverlay keeps D-pad Up to toolbar working after switching groups in sidebar', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final allChannels = sampleChannels();
+    final newsChannels = [LiveTvChannel(key: '3', number: '7.1', callSign: 'ABC', title: 'ABC News')];
+    final programs = samplePrograms();
+    final now = DateTime.now();
+    var searchOpened = 0;
+
+    await tester.pumpWidget(
+      TranslationProvider(
+        child: MaterialApp(
+          home: Scaffold(
+            body: _GroupSwitchPreviewHarness(
+              allChannels: allChannels,
+              newsChannels: newsChannels,
+              programsForChannel: programs,
+              now: now,
+              onOpenSearch: () => searchOpened++,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    // Left from row 0 opens sidebar, Down selects News group, Select switches group & closes sidebar.
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pump();
+
+    // Up from row 0 in the new group reaches Search in the top toolbar.
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pump();
+    expect(searchOpened, 1);
+  });
+}
+
+class _GroupSwitchPreviewHarness extends StatefulWidget {
+  final List<LiveTvChannel> allChannels;
+  final List<LiveTvChannel> newsChannels;
+  final List<LiveTvProgram> Function(LiveTvChannel) programsForChannel;
+  final DateTime now;
+  final VoidCallback onOpenSearch;
+
+  const _GroupSwitchPreviewHarness({
+    required this.allChannels,
+    required this.newsChannels,
+    required this.programsForChannel,
+    required this.now,
+    required this.onOpenSearch,
+  });
+
+  @override
+  State<_GroupSwitchPreviewHarness> createState() => _GroupSwitchPreviewHarnessState();
+}
+
+class _GroupSwitchPreviewHarnessState extends State<_GroupSwitchPreviewHarness> {
+  String _selectedGroupId = 'all';
+  bool _sidebarExpanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final activeChannels = _selectedGroupId == 'news' ? widget.newsChannels : widget.allChannels;
+    return PreviewGuideOverlay(
+      groups: [
+        LiveTvGuideGroup(
+          id: 'all',
+          label: 'All Channels',
+          kind: LiveTvGuideGroupKind.all,
+          channelCount: widget.allChannels.length,
+        ),
+        LiveTvGuideGroup(
+          id: 'news',
+          label: 'News',
+          kind: LiveTvGuideGroupKind.genre,
+          channelCount: widget.newsChannels.length,
+        ),
+      ],
+      selectedGroupId: _selectedGroupId,
+      channels: activeChannels,
+      programsForChannel: widget.programsForChannel,
+      isFavorite: (_) => false,
+      playingChannel: widget.allChannels.first,
+      isTuning: false,
+      gridStart: widget.now.subtract(const Duration(minutes: 30)),
+      gridEnd: widget.now.add(const Duration(hours: 3)),
+      isLoadingChannels: false,
+      isLoadingPrograms: false,
+      loadError: null,
+      sidebarExpanded: _sidebarExpanded,
+      onSidebarExpandedChanged: (expanded) => setState(() => _sidebarExpanded = expanded),
+      onSelectGroup: (groupId) => setState(() => _selectedGroupId = groupId),
+      onSelectChannel: (_) {},
+      onFocusChannel: (_) {},
+      onToggleFavorite: (_) {},
+      onExpandPreviewToFullScreen: () {},
+      onOpenSearch: widget.onOpenSearch,
+      onCycleChannelSort: () {},
+      onOpenQuickSettings: () {},
+      onShiftTimeHours: (_) {},
+      onJumpToNow: () {},
+      onReloadGuide: () {},
+      onExitLiveTv: () {},
+    );
+  }
 }

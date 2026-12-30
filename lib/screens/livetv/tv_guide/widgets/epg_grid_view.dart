@@ -124,13 +124,22 @@ class _EpgGridViewState extends State<EpgGridView> {
   @override
   void didUpdateWidget(covariant EpgGridView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.channels.isNotEmpty && _focusedRow >= widget.channels.length) {
+    final channelsPopulated = oldWidget.channels.isEmpty && widget.channels.isNotEmpty;
+    if (channelsPopulated) {
+      _focusedRow = 0;
+      _syncInitialFocusToPlaying();
+      _focusedProgramIndex = _currentProgramIndexForRow(_focusedRow);
+    } else if (widget.channels.isNotEmpty && _focusedRow >= widget.channels.length) {
       _focusedRow = widget.channels.length - 1;
       _focusedProgramIndex = 0;
     }
-    if (oldWidget.gridStart != widget.gridStart) {
+    if (channelsPopulated || oldWidget.gridStart != widget.gridStart) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _scrollToNow();
+        if (!mounted) return;
+        _scrollToNow();
+        if (channelsPopulated) {
+          _notifyFocus();
+        }
       });
     }
   }
