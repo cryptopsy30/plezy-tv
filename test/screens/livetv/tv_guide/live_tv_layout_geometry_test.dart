@@ -20,6 +20,7 @@ import 'package:plezy/screens/livetv/tv_guide/overlays/quick_settings_drawer.dar
 import 'package:plezy/screens/livetv/tv_guide/overlays/remote_settings_overlay.dart';
 import 'package:plezy/screens/livetv/tv_guide/overlays/side_channel_drawer.dart';
 import 'package:plezy/screens/livetv/tv_guide/overlays/transparent_epg_overlay.dart';
+import 'package:plezy/screens/livetv/tv_guide/widgets/epg_grid_view.dart';
 import 'package:plezy/screens/livetv/tv_guide/widgets/live_tv_pip_host.dart';
 import 'package:plezy/services/livetv/live_tv_pip_controller.dart';
 import 'package:plezy/services/settings_service.dart';
@@ -449,16 +450,60 @@ void main() {
 
     expect(tester.takeException(), isNull);
 
-    // Sticky channel column width is 210dp on wide screens; the partially scrolled
-    // program title inside the grid must start to the right of that column, not
-    // clipped behind the channel name.
+    // Sticky channel column width adapts to wide screens (276dp on >= 900dp);
+    // the partially scrolled program title inside the grid must start to the
+    // right of that column, not clipped behind the channel name.
     final titleFinder = find.text('Currently Airing Long Show Title');
     // The title appears once in the overlay header and once inside EpgGridView.
     expect(titleFinder, findsAtLeastNWidgets(1));
     final gridTitleRect = tester.getRect(titleFinder.last);
     final channelNameRect = tester.getRect(find.text('TVA').last);
     expect(gridTitleRect.left, greaterThanOrEqualTo(channelNameRect.right));
-    expect(gridTitleRect.left, greaterThanOrEqualTo(210.0));
+    expect(gridTitleRect.left, greaterThanOrEqualTo(EpgGridView.channelColumnWidthFor(logicalSize.width)));
+  });
+
+  testWidgets('EpgGridView allocates wide two-line space for long channel names on Firestick', (tester) async {
+    tester.view.physicalSize = const Size(1920, 1080);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final now = DateTime.now();
+    final gridStart = now.subtract(const Duration(minutes: 30));
+    final gridEnd = gridStart.add(const Duration(hours: 4));
+    final longName = 'CA Canada TSN 1 Sports HD East';
+    final channel = LiveTvChannel(key: '100', number: '1001', callSign: longName, title: longName);
+
+    await tester.pumpWidget(
+      TranslationProvider(
+        child: MaterialApp(
+          home: Scaffold(
+            body: EpgGridView(
+              channels: [channel],
+              programsForChannel: (_) => const [],
+              isFavorite: (_) => false,
+              playingChannel: channel,
+              gridStart: gridStart,
+              gridEnd: gridEnd,
+              isLoadingPrograms: false,
+              onSelectChannel: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    final nameFinder = find.text(longName);
+    expect(nameFinder, findsOneWidget);
+    final textWidget = tester.widget<Text>(nameFinder);
+    expect(textWidget.maxLines, 2);
+    expect(textWidget.softWrap, isTrue);
+    final nameRect = tester.getRect(nameFinder);
+    // Wide TV column (276dp) leaves well over 160dp for the channel title itself.
+    expect(nameRect.width, greaterThanOrEqualTo(160.0));
   });
 }
 

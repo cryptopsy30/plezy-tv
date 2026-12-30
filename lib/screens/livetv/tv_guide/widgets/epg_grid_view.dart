@@ -68,12 +68,20 @@ class EpgGridView extends StatefulWidget {
     this.focusNode,
   });
 
+  /// Responsive width for the sticky left channel column so long IPTV channel
+  /// titles (e.g. `CA Canada TSN 1 HD`) remain readable on Firestick/TV and
+  /// desktop screens while staying compact on narrow mobile viewports.
+  static double channelColumnWidthFor(double screenWidth) {
+    if (screenWidth < 640) return 156.0;
+    if (screenWidth < 900) return 224.0;
+    return 276.0;
+  }
+
   @override
   State<EpgGridView> createState() => _EpgGridViewState();
 }
 
 class _EpgGridViewState extends State<EpgGridView> {
-  static const double _channelColWidth = 210.0;
   static const double _slotWidth = 200.0;
   static const double _headerHeight = 36.0;
   static const int _minutesPerSlot = 30;
@@ -340,7 +348,7 @@ class _EpgGridViewState extends State<EpgGridView> {
 
     final use24h = widget.use24HourClock ?? MediaQuery.alwaysUse24HourFormatOf(context);
     final timeFmt = use24h ? DateFormat.Hm() : DateFormat.jm();
-    final channelColWidth = MediaQuery.sizeOf(context).width < 640 ? 142.0 : _channelColWidth;
+    final channelColWidth = EpgGridView.channelColumnWidthFor(MediaQuery.sizeOf(context).width);
     final now = DateTime.now();
     final nowOffsetPx = now.difference(widget.gridStart).inMinutes * _pixelsPerMinute;
     final showNowLine = nowOffsetPx >= 0 && nowOffsetPx <= _totalGridWidth;
@@ -523,7 +531,7 @@ class _EpgGridViewState extends State<EpgGridView> {
       onLongPress: widget.onLongPressChannel == null ? null : () => widget.onLongPressChannel!(channel),
       child: Container(
         height: _rowHeight,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 8),
         decoration: BoxDecoration(
           color: bg,
           border: Border(
@@ -534,9 +542,9 @@ class _EpgGridViewState extends State<EpgGridView> {
         ),
         child: Row(
           children: [
-            if (widget.showChannelNumbers && channel.number != null && channel.number!.isNotEmpty)
-              SizedBox(
-                width: 38,
+            if (widget.showChannelNumbers && channel.number != null && channel.number!.isNotEmpty) ...[
+              ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 28, maxWidth: 42),
                 child: Text(
                   channel.number!,
                   style: TextStyle(
@@ -548,9 +556,11 @@ class _EpgGridViewState extends State<EpgGridView> {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
+              const SizedBox(width: 6),
+            ],
             if (widget.showChannelLogos) ...[
-              ChannelLogoBadge(channel: channel, width: 34, height: 24),
-              const SizedBox(width: 8),
+              ChannelLogoBadge(channel: channel, width: 30, height: 22),
+              const SizedBox(width: 6),
             ],
             Expanded(
               child: Text(
@@ -558,13 +568,18 @@ class _EpgGridViewState extends State<EpgGridView> {
                 style: TextStyle(
                   color: LiveTvGuidePalette.textPrimary,
                   fontSize: widget.rowDensity.titleFontSize,
+                  height: 1.15,
                   fontWeight: isPlaying || isFocusedRow ? FontWeight.w700 : FontWeight.w500,
                 ),
-                maxLines: 1,
+                maxLines: 2,
+                softWrap: true,
                 overflow: TextOverflow.ellipsis,
               ),
             ),
-            if (isFav) const AppIcon(Symbols.star_rounded, size: 14, color: Color(0xFFFACC15)),
+            if (isFav) ...[
+              const SizedBox(width: 4),
+              const AppIcon(Symbols.star_rounded, size: 14, color: Color(0xFFFACC15)),
+            ],
           ],
         ),
       ),
