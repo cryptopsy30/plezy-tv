@@ -833,6 +833,10 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
     final visibleChannels = _activeChannels;
     final displayChannel = _player.displayChannel;
     final activeKey = displayChannel == null ? null : liveTvChannelScopeKey(displayChannel);
+    final favoriteChannels = _guide.channelsForGroup(
+      LiveTvGuideController.favoritesGroupId,
+      recentScopeKeys: _player.recentScopeKeys,
+    );
     final recentChannels = _guide
         .resolveRecentChannels(_player.recentScopeKeys)
         .where((ch) => activeKey == null || liveTvChannelScopeKey(ch) != activeKey)
@@ -1024,6 +1028,7 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                       channel: displayChannel,
                       currentProgram: displayChannel == null ? null : _guide.currentProgramFor(displayChannel),
                       nextProgram: displayChannel == null ? null : _guide.nextProgramFor(displayChannel),
+                      favoriteChannels: favoriteChannels,
                       recentChannels: recentChannels,
                       isFavorite: displayChannel != null && _guide.isFavorite(displayChannel),
                       isMuted: _player.isMuted,
@@ -1046,6 +1051,7 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                           ? (epoch) => unawaited(_player.seekToEpoch(epoch))
                           : null,
                       onJumpToLive: activePlayer == null ? null : () => unawaited(_player.jumpToLive()),
+                      onSelectFavorite: _handleTuneAndFullscreen,
                       onSelectRecent: _handleTuneAndFullscreen,
                       onPreviousChannel: () {
                         unawaited(_player.switchToPreviousChannel(multiServer: multiServer));
