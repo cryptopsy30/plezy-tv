@@ -5,6 +5,7 @@ import 'package:flutter/painting.dart';
 
 import '../../../../media/ids.dart';
 import '../../../../media/live_tv_support.dart';
+import '../../../../media/media_server_client.dart';
 import '../../../../models/livetv_channel.dart';
 import '../../../../models/livetv_dvr.dart';
 import '../../../../models/livetv_guide/live_tv_guide_models.dart';
@@ -27,6 +28,7 @@ class LiveTvGuideController extends ChangeNotifier {
   static const String recentGroupId = 'recent';
 
   final LiveTvHistoryStore? _historyStore;
+  final DateTime Function() _now;
 
   LiveTvOverlayMode _mode = LiveTvOverlayMode.previewGuide;
   LiveTvOverlayMode _returnMode = LiveTvOverlayMode.fullscreen;
@@ -48,6 +50,9 @@ class LiveTvGuideController extends ChangeNotifier {
 
   late DateTime _gridStart;
   late DateTime _gridEnd;
+  bool _userShiftedTimeWindow = false;
+  bool _isReloadingGuide = false;
+  int _programsRequestSeq = 0;
 
   double _overlayOpacity = 0.78;
   bool _autoPreviewOnFocus = false;
@@ -69,7 +74,9 @@ class LiveTvGuideController extends ChangeNotifier {
   DateTime? _lastBackInFullscreenAt;
   bool _disposed = false;
 
-  LiveTvGuideController({LiveTvHistoryStore? historyStore}) : _historyStore = historyStore {
+  LiveTvGuideController({LiveTvHistoryStore? historyStore, DateTime Function()? now})
+    : _historyStore = historyStore,
+      _now = now ?? DateTime.now {
     _initTimeRange();
     if (historyStore != null) {
       _overlayOpacity = historyStore.overlayOpacity;
@@ -142,12 +149,50 @@ class LiveTvGuideController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _initTimeRange() {
-    final now = DateTime.now();
-    var start = DateTime(now.year, now.month, now.day, now.hour);
-    if (now.minute >= 30) start = start.add(const Duration(minutes: 30));
-    _gridStart = start.subtract(const Duration(minutes: 30));
+  static DateTime _alignedGridStartFor(DateTime current) {
+    var aligned = current.isUtc
+        ? DateTime.utc(current.year, current.month, current.day, current.hour)
+        : DateTime(current.year, current.month, current.day, current.hour);
+    if (current.minute >= 30) aligned = aligned.add(const Duration(minutes: 30));
+    return aligned.subtract(const Duration(minutes: 30));
+  }
+
+  void _initTimeRange({DateTime? now}) {
+    _gridStart = _alignedGridStartFor(now ?? _now());
     _gridEnd = _gridStart.add(const Duration(hours: 6));
+  }
+
+  /// Advances [_gridStart] and [_gridEnd] to the current 30-minute aligned 6-hour
+  /// EPG window when the existing window has gone stale (or when [force] is true).
+  ///
+  /// Preserves a user-shifted schedule window (`+6h` / `-6h` / future program jump)
+  /// during background refreshes unless [force] is true.
+  bool advanceTimeRangeIfStale({DateTime? now, bool force = false}) {
+    final current = now ?? _now();
+    final idealStart = _alignedGridStartFor(current);
+    final idealEnd = idealStart.add(const Duration(hours: 6));
+
+    if (force) {
+      _userShiftedTimeWindow = false;
+      final changed = _gridStart != idealStart || _gridEnd != idealEnd;
+      _gridStart = idealStart;
+      _gridEnd = idealEnd;
+      return changed;
+    }
+
+    if (_userShiftedTimeWindow) return false;
+
+    final isStale =
+        idealStart.isAfter(_gridStart) ||
+        current.isAfter(_gridStart.add(const Duration(minutes: 60))) ||
+        current.isBefore(_gridStart) ||
+        current.isAfter(_gridEnd);
+    if (!isStale) return false;
+
+    final changed = _gridStart != idealStart || _gridEnd != idealEnd;
+    _gridStart = idealStart;
+    _gridEnd = idealEnd;
+    return changed;
   }
 
   void setMode(LiveTvOverlayMode next) {
@@ -226,7 +271,7 @@ class LiveTvGuideController extends ChangeNotifier {
         notifyListeners();
         return false;
       case LiveTvOverlayMode.fullscreen:
-        final current = now ?? DateTime.now();
+        final current = now ?? _now();
         final prev = _lastBackInFullscreenAt;
         _lastBackInFullscreenAt = current;
         if (prev != null && current.difference(prev) <= const Duration(milliseconds: 1200)) {
@@ -328,7 +373,7 @@ class LiveTvGuideController extends ChangeNotifier {
 
   Future<LiveTvCustomGroup> createCustomGroup(String name) async {
     final trimmed = name.trim();
-    final id = 'grp_${DateTime.now().microsecondsSinceEpoch}';
+    final id = 'grp_${_now().microsecondsSinceEpoch}';
     final group = LiveTvCustomGroup(id: id, name: trimmed.isEmpty ? id : trimmed);
     _customGroups = [..._customGroups, group];
     notifyListeners();
@@ -509,7 +554,7 @@ class LiveTvGuideController extends ChangeNotifier {
     }
 
     // Dynamic smart EPG genre groups inferred from currently airing programs.
-    final now = DateTime.now();
+    final now = _now();
     for (final genre in LiveTvSmartGenre.values) {
       final count = _channelsMatchingSmartGenre(genre, at: now).length;
       if (count == 0) continue;
@@ -676,7 +721,8 @@ class LiveTvGuideController extends ChangeNotifier {
     final trimmed = query.trim().toLowerCase();
     if (trimmed.isEmpty) return const [];
 
-    final currentEpoch = (now ?? DateTime.now()).millisecondsSinceEpoch ~/ 1000;
+    final currentTime = now ?? _now();
+    final currentEpoch = currentTime.millisecondsSinceEpoch ~/ 1000;
     final results = <LiveTvSearchHit>[];
     final seenChannels = <String>{};
 
@@ -690,7 +736,7 @@ class LiveTvGuideController extends ChangeNotifier {
         results.add(
           LiveTvSearchHit(
             channel: ch,
-            program: currentProgramFor(ch, at: now),
+            program: currentProgramFor(ch, at: currentTime),
             isLiveMatch: true,
           ),
         );
@@ -750,7 +796,7 @@ class LiveTvGuideController extends ChangeNotifier {
   }
 
   LiveTvProgram? currentProgramFor(LiveTvChannel channel, {DateTime? at}) {
-    final nowEpoch = (at ?? DateTime.now()).millisecondsSinceEpoch ~/ 1000;
+    final nowEpoch = (at ?? _now()).millisecondsSinceEpoch ~/ 1000;
     final list = programsForChannel(channel);
     for (final p in list) {
       final start = p.beginsAt;
@@ -763,7 +809,7 @@ class LiveTvGuideController extends ChangeNotifier {
   }
 
   LiveTvProgram? nextProgramFor(LiveTvChannel channel, {DateTime? at}) {
-    final nowEpoch = (at ?? DateTime.now()).millisecondsSinceEpoch ~/ 1000;
+    final nowEpoch = (at ?? _now()).millisecondsSinceEpoch ~/ 1000;
     for (final p in programsForChannel(channel)) {
       final start = p.beginsAt;
       if (start != null && start >= nowEpoch) {
@@ -774,6 +820,7 @@ class LiveTvGuideController extends ChangeNotifier {
   }
 
   Future<void> shiftTimeWindow(int hours, MultiServerProvider multiServer) async {
+    _userShiftedTimeWindow = true;
     _gridStart = _gridStart.add(Duration(hours: hours));
     _gridEnd = _gridStart.add(const Duration(hours: 6));
     notifyListeners();
@@ -781,7 +828,10 @@ class LiveTvGuideController extends ChangeNotifier {
   }
 
   Future<void> jumpToProgramTime(DateTime startTime, MultiServerProvider multiServer) async {
-    final aligned = DateTime(startTime.year, startTime.month, startTime.day, startTime.hour);
+    _userShiftedTimeWindow = true;
+    final aligned = startTime.isUtc
+        ? DateTime.utc(startTime.year, startTime.month, startTime.day, startTime.hour)
+        : DateTime(startTime.year, startTime.month, startTime.day, startTime.hour);
     _gridStart = aligned.subtract(const Duration(minutes: 30));
     _gridEnd = _gridStart.add(const Duration(hours: 6));
     _mode = LiveTvOverlayMode.previewGuide;
@@ -790,18 +840,76 @@ class LiveTvGuideController extends ChangeNotifier {
   }
 
   Future<void> jumpToNow(MultiServerProvider multiServer) async {
+    _userShiftedTimeWindow = false;
     _initTimeRange();
     notifyListeners();
     await loadPrograms(multiServer);
   }
 
+  /// Advance the EPG schedule window if stale and re-fetch programs across all Live TV servers.
+  Future<void> refreshSchedule(MultiServerProvider multiServer, {DateTime? now, bool forceWindowReset = false}) async {
+    if (_disposed) return;
+    if (advanceTimeRangeIfStale(now: now, force: forceWindowReset)) {
+      notifyListeners();
+    }
+    await loadPrograms(multiServer);
+  }
+
+  /// Reset the schedule window to now, trigger a best-effort server DVR guide
+  /// refresh on every DVR with a non-empty key, and reload channels, favorites,
+  /// and EPG programs.
+  Future<void> reloadGuide(MultiServerProvider multiServer, {DateTime? now}) async {
+    if (_disposed || _isReloadingGuide) return;
+    _isReloadingGuide = true;
+    try {
+      _userShiftedTimeWindow = false;
+      if (advanceTimeRangeIfStale(now: now, force: true)) {
+        notifyListeners();
+      }
+
+      final seenDvrs = <String>{};
+      await forEachLiveTvServer(
+        multiServer,
+        resolveClient: multiServer.getClientForServer,
+        dedupeByServerId: false,
+        body: (client, serverInfo) async {
+          final dvrKey = serverInfo.dvrKey.trim();
+          if (dvrKey.isEmpty) return;
+          if (!seenDvrs.add('${serverInfo.serverId}\u0000$dvrKey')) return;
+          final dvr = client.liveTvDvr;
+          if (dvr == null) return;
+          await dvr.reloadGuide(dvrKey);
+        },
+        onError: (_, serverInfo, error, stackTrace) {
+          appLogger.w(
+            'Live TV guide: server reloadGuide failed for DVR ${serverInfo.dvrKey} on ${serverInfo.serverId}',
+            error: error,
+            stackTrace: stackTrace,
+          );
+        },
+      );
+
+      if (_disposed) return;
+      await loadAll(multiServer, now: now);
+    } finally {
+      _isReloadingGuide = false;
+    }
+  }
+
   /// Fetch channels, favorites, and the current EPG schedule window across all Live TV servers.
-  Future<void> loadAll(MultiServerProvider multiServer) async {
+  Future<void> loadAll(MultiServerProvider multiServer, {DateTime? now}) async {
     await loadChannels(multiServer);
     if (_disposed) return;
+    var shouldNotify = false;
     if (_allChannels.isEmpty && _mode != LiveTvOverlayMode.previewGuide) {
       // Fall back to Preview Guide when no channels are available so Exit/Reload stay accessible.
       _mode = LiveTvOverlayMode.previewGuide;
+      shouldNotify = true;
+    }
+    if (advanceTimeRangeIfStale(now: now, force: false)) {
+      shouldNotify = true;
+    }
+    if (shouldNotify) {
       notifyListeners();
     }
     await Future.wait([loadFavorites(multiServer), loadPrograms(multiServer)]);
@@ -952,6 +1060,9 @@ class LiveTvGuideController extends ChangeNotifier {
 
   Future<void> loadPrograms(MultiServerProvider multiServer) async {
     if (_disposed) return;
+    // Track request generations so an older, slower EPG fetch never overwrites
+    // a newer window shift or reload response when completing out of order.
+    final requestSeq = ++_programsRequestSeq;
     _isLoadingPrograms = true;
     notifyListeners();
 
@@ -971,7 +1082,7 @@ class LiveTvGuideController extends ChangeNotifier {
       },
     );
 
-    if (_disposed) return;
+    if (_disposed || requestSeq != _programsRequestSeq) return;
     _programs = fetched;
     _programsByChannelScope = _indexPrograms(fetched, _rawChannels);
     _isLoadingPrograms = false;

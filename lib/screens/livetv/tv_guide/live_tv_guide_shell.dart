@@ -101,6 +101,7 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
   final Set<String> _dvrForbiddenServerIds = {};
   Timer? _autoPreviewTimer;
   Timer? _epgRefreshTimer;
+  Timer? _uiClockTickTimer;
   int _lastShownErrorSeq = 0;
   bool _exiting = false;
 
@@ -124,12 +125,24 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
       _player.addListener(_onStateChanged);
       _reminders.addListener(_onStateChanged);
       _initialized = true;
+      _startRefreshTimers();
       if (widget.adoptProvidedControllers && (widget.remoteMapper == null || widget.reminderService == null)) {
         unawaited(_loadRemoteMapperFromStore());
       }
       if (widget.autoLoad) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) unawaited(_bootstrapDataAndPreview());
+        });
+      } else if (widget.adoptProvidedControllers) {
+        // Refresh stale EPG immediately when expanding back out of in-app PiP.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || _exiting) return;
+          final multiServer = context.read<MultiServerProvider?>();
+          if (multiServer != null) {
+            unawaited(_guide.refreshSchedule(multiServer));
+          } else if (_guide.advanceTimeRangeIfStale()) {
+            setState(() {});
+          }
         });
       }
     } else {
@@ -173,17 +186,64 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
     _player.addListener(_onStateChanged);
     _reminders.addListener(_onStateChanged);
     setState(() => _initialized = true);
+    _startRefreshTimers();
 
     if (widget.autoLoad) {
       await _bootstrapDataAndPreview();
     }
+  }
 
+  void _startRefreshTimers() {
     _epgRefreshTimer?.cancel();
     _epgRefreshTimer = Timer.periodic(const Duration(minutes: 5), (_) {
-      if (!mounted) return;
+      if (!mounted || !_initialized || _exiting) return;
       final multiServer = context.read<MultiServerProvider?>();
-      if (multiServer != null) unawaited(_guide.loadPrograms(multiServer));
+      if (multiServer != null) {
+        unawaited(_guide.refreshSchedule(multiServer));
+      } else if (_guide.advanceTimeRangeIfStale()) {
+        setState(() {});
+      }
     });
+
+    _uiClockTickTimer?.cancel();
+    _uiClockTickTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (!mounted || !_initialized || _exiting) return;
+      if (_shouldTickGuideClock) {
+        setState(() {});
+      }
+    });
+  }
+
+  /// True when an overlay showing live program progress, current-airing titles,
+  /// or the EPG now-indicator is visible. Avoids idle full-screen rebuilds on
+  /// low-end TV hardware while keeping program displays fresh across boundaries.
+  bool get _shouldTickGuideClock {
+    return switch (_guide.mode) {
+      LiveTvOverlayMode.previewGuide ||
+      LiveTvOverlayMode.transparentEpg ||
+      LiveTvOverlayMode.sideChannelList ||
+      LiveTvOverlayMode.bottomInfoBar ||
+      LiveTvOverlayMode.multiview => true,
+      LiveTvOverlayMode.fullscreen => _player.isZapBannerVisible || _player.isTuning,
+      LiveTvOverlayMode.quickSettings ||
+      LiveTvOverlayMode.search ||
+      LiveTvOverlayMode.groupManager ||
+      LiveTvOverlayMode.remoteSettings ||
+      LiveTvOverlayMode.recordings => false,
+    };
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!mounted || !_initialized || _exiting) return;
+    if (state == AppLifecycleState.resumed) {
+      final multiServer = context.read<MultiServerProvider?>();
+      if (multiServer != null) {
+        unawaited(_guide.refreshSchedule(multiServer));
+      } else if (_guide.advanceTimeRangeIfStale()) {
+        setState(() {});
+      }
+    }
   }
 
   Future<void> _bootstrapDataAndPreview() async {
@@ -229,6 +289,7 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
     _sleepTimer.unbindPlayback(this);
     _autoPreviewTimer?.cancel();
     _epgRefreshTimer?.cancel();
+    _uiClockTickTimer?.cancel();
     _selectLongPress.dispose();
     _fullscreenFocusNode.dispose();
     _multiview.dispose();
@@ -868,7 +929,7 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                         if (multiServer != null) unawaited(_guide.jumpToNow(multiServer));
                       },
                       onReloadGuide: () {
-                        if (multiServer != null) unawaited(_guide.loadAll(multiServer));
+                        if (multiServer != null) unawaited(_guide.reloadGuide(multiServer));
                       },
                       onExitLiveTv: () => unawaited(_exitLiveTv()),
                     ),
@@ -1060,7 +1121,7 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                       onOpenRecordings: _hasAnyDvrServer(multiServer) ? _guide.openRecordings : null,
                       onOpenPreviewGuide: _guide.enterPreviewGuide,
                       onReloadGuide: () {
-                        if (multiServer != null) unawaited(_guide.loadAll(multiServer));
+                        if (multiServer != null) unawaited(_guide.reloadGuide(multiServer));
                       },
                       onCheckForUpdates: UpdateService.isUpdateCheckAvailable
                           ? () => unawaited(_checkForUpdatesFromLiveTv())
