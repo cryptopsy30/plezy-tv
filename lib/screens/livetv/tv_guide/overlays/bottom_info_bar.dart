@@ -29,6 +29,7 @@ class BottomInfoBar extends StatefulWidget {
   final LiveTvChannel? channel;
   final LiveTvProgram? currentProgram;
   final LiveTvProgram? nextProgram;
+  final List<LiveTvChannel> favoriteChannels;
   final List<LiveTvChannel> recentChannels;
   final bool isFavorite;
   final bool isMuted;
@@ -50,6 +51,7 @@ class BottomInfoBar extends StatefulWidget {
   final ValueChanged<int>? onSeekToEpoch;
   final VoidCallback? onJumpToLive;
 
+  final ValueChanged<LiveTvChannel>? onSelectFavorite;
   final ValueChanged<LiveTvChannel> onSelectRecent;
   final VoidCallback onPreviousChannel;
   final VoidCallback onToggleFavorite;
@@ -70,6 +72,7 @@ class BottomInfoBar extends StatefulWidget {
     required this.channel,
     required this.currentProgram,
     required this.nextProgram,
+    this.favoriteChannels = const [],
     required this.recentChannels,
     required this.isFavorite,
     required this.isMuted,
@@ -88,6 +91,7 @@ class BottomInfoBar extends StatefulWidget {
     this.onSeekRelativeSeconds,
     this.onSeekToEpoch,
     this.onJumpToLive,
+    this.onSelectFavorite,
     required this.onSelectRecent,
     required this.onPreviousChannel,
     required this.onToggleFavorite,
@@ -108,11 +112,20 @@ class BottomInfoBar extends StatefulWidget {
   State<BottomInfoBar> createState() => _BottomInfoBarState();
 }
 
+enum _BottomBarSection { actions, favorites, recents }
+
 class _BottomInfoBarState extends State<BottomInfoBar> {
+  static final Expando<bool> _horizontalStripScrollConsumed = Expando<bool>();
+
   final FocusNode _focusNode = FocusNode(debugLabel: 'bottom_info_bar');
-  // Section 0 = action dock (nav + utility + exit), Section 1 = recent channels strip.
-  int _focusedSection = 0;
+  final ScrollController _favoritesScrollController = ScrollController();
+  final ScrollController _recentScrollController = ScrollController();
+  final List<GlobalKey> _favoriteItemKeys = [];
+  final List<GlobalKey> _recentItemKeys = [];
+
+  _BottomBarSection _focusedSection = _BottomBarSection.actions;
   int _focusedActionIndex = 0;
+  int _focusedFavoriteIndex = 0;
   int _focusedRecentIndex = 0;
 
   @override
@@ -124,9 +137,135 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
   }
 
   @override
+  void didUpdateWidget(covariant BottomInfoBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_favoriteItemKeys.length > widget.favoriteChannels.length) {
+      _favoriteItemKeys.removeRange(widget.favoriteChannels.length, _favoriteItemKeys.length);
+    }
+    if (_recentItemKeys.length > widget.recentChannels.length) {
+      _recentItemKeys.removeRange(widget.recentChannels.length, _recentItemKeys.length);
+    }
+    if (widget.favoriteChannels.isNotEmpty) {
+      _focusedFavoriteIndex = _focusedFavoriteIndex.clamp(0, widget.favoriteChannels.length - 1);
+    } else {
+      _focusedFavoriteIndex = 0;
+      if (_focusedSection == _BottomBarSection.favorites) {
+        _focusedSection = widget.recentChannels.isNotEmpty ? _BottomBarSection.recents : _BottomBarSection.actions;
+      }
+    }
+    if (widget.recentChannels.isNotEmpty) {
+      _focusedRecentIndex = _focusedRecentIndex.clamp(0, widget.recentChannels.length - 1);
+    } else {
+      _focusedRecentIndex = 0;
+      if (_focusedSection == _BottomBarSection.recents) {
+        _focusedSection = widget.favoriteChannels.isNotEmpty ? _BottomBarSection.favorites : _BottomBarSection.actions;
+      }
+    }
+  }
+
+  @override
   void dispose() {
+    _favoritesScrollController.dispose();
+    _recentScrollController.dispose();
     _focusNode.dispose();
     super.dispose();
+  }
+
+  GlobalKey _itemKeyAt(List<GlobalKey> pool, int index) {
+    while (pool.length <= index) {
+      pool.add(GlobalKey());
+    }
+    return pool[index];
+  }
+
+  bool _scrollChipIntoViewNow(ScrollController controller, List<GlobalKey> keys, int index) {
+    if (!controller.hasClients || index < 0 || index >= keys.length) return false;
+    final chipContext = keys[index].currentContext;
+    final scrollableContext = controller.position.context.notificationContext;
+    if (chipContext == null || scrollableContext == null) return false;
+    final chipBox = chipContext.findRenderObject() as RenderBox?;
+    final viewportBox = scrollableContext.findRenderObject() as RenderBox?;
+    if (chipBox == null || viewportBox == null || !chipBox.hasSize || !viewportBox.hasSize) return false;
+
+    final chipLeft = chipBox.localToGlobal(Offset.zero, ancestor: viewportBox).dx;
+    final chipRight = chipLeft + chipBox.size.width;
+    final viewportWidth = viewportBox.size.width;
+    const edgePadding = 12.0;
+
+    double? targetOffset;
+    if (chipLeft < edgePadding) {
+      targetOffset = controller.offset + chipLeft - edgePadding;
+    } else if (chipRight > viewportWidth - edgePadding) {
+      targetOffset = controller.offset + (chipRight - (viewportWidth - edgePadding));
+    }
+    if (targetOffset != null) {
+      final clamped = targetOffset.clamp(0.0, controller.position.maxScrollExtent);
+      if ((clamped - controller.offset).abs() > 0.5) {
+        controller.jumpTo(clamped);
+      }
+    }
+    return true;
+  }
+
+  void _ensureChipVisible(
+    ScrollController controller,
+    List<GlobalKey> keys,
+    int index, {
+    required _BottomBarSection section,
+    int remainingAttempts = 4,
+  }) {
+    bool isStillTarget() {
+      if (!mounted || _focusedSection != section) return false;
+      final currentIndex = section == _BottomBarSection.favorites ? _focusedFavoriteIndex : _focusedRecentIndex;
+      return currentIndex == index;
+    }
+
+    if (_scrollChipIntoViewNow(controller, keys, index)) return;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!isStillTarget() || !controller.hasClients) return;
+      if (_scrollChipIntoViewNow(controller, keys, index)) return;
+      if (remainingAttempts <= 0) return;
+
+      // Target chip is outside ListView's current cacheExtent (not yet built).
+      // Estimate direction and stride from currently mounted chips so jumping
+      // past many wide or narrow items converges reliably without stalling.
+      int? firstMounted;
+      int? lastMounted;
+      double totalWidth = 0;
+      int measuredCount = 0;
+      for (var i = 0; i < keys.length; i++) {
+        final ctx = keys[i].currentContext;
+        if (ctx == null) continue;
+        final box = ctx.findRenderObject() as RenderBox?;
+        if (box == null || !box.hasSize) continue;
+        firstMounted ??= i;
+        lastMounted = i;
+        totalWidth += box.size.width + 8.0;
+        measuredCount++;
+      }
+
+      final avgStride = measuredCount > 0 ? (totalWidth / measuredCount) : 132.0;
+      final double targetOffset;
+      if (lastMounted != null && index > lastMounted) {
+        targetOffset = controller.offset + (index - lastMounted) * avgStride;
+      } else if (firstMounted != null && index < firstMounted) {
+        targetOffset = controller.offset - (firstMounted - index) * avgStride;
+      } else {
+        targetOffset = index * avgStride;
+      }
+
+      final clamped = targetOffset.clamp(0.0, controller.position.maxScrollExtent);
+      if ((clamped - controller.offset).abs() <= 0.5) return;
+      controller.jumpTo(clamped);
+
+      _ensureChipVisible(controller, keys, index, section: section, remainingAttempts: remainingAttempts - 1);
+    });
+  }
+
+  void _selectFavorite(LiveTvChannel channel) {
+    final callback = widget.onSelectFavorite ?? widget.onSelectRecent;
+    callback(channel);
   }
 
   bool get _showDesktopVolumeSlider => PlatformDetector.isDesktopOS() && widget.volumeController != null;
@@ -236,46 +375,119 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
     }
 
     if (key == LogicalKeyboardKey.arrowDown) {
-      if (_focusedSection == 0 && widget.recentChannels.isNotEmpty) {
+      if (_focusedSection == _BottomBarSection.actions) {
+        if (widget.favoriteChannels.isNotEmpty) {
+          setState(() {
+            _focusedSection = _BottomBarSection.favorites;
+            _focusedFavoriteIndex = _focusedFavoriteIndex.clamp(0, widget.favoriteChannels.length - 1);
+          });
+          _ensureChipVisible(
+            _favoritesScrollController,
+            _favoriteItemKeys,
+            _focusedFavoriteIndex,
+            section: _BottomBarSection.favorites,
+          );
+        } else if (widget.recentChannels.isNotEmpty) {
+          setState(() {
+            _focusedSection = _BottomBarSection.recents;
+            _focusedRecentIndex = _focusedRecentIndex.clamp(0, widget.recentChannels.length - 1);
+          });
+          _ensureChipVisible(
+            _recentScrollController,
+            _recentItemKeys,
+            _focusedRecentIndex,
+            section: _BottomBarSection.recents,
+          );
+        }
+      } else if (_focusedSection == _BottomBarSection.favorites && widget.recentChannels.isNotEmpty) {
         setState(() {
-          _focusedSection = 1;
+          _focusedSection = _BottomBarSection.recents;
           _focusedRecentIndex = _focusedRecentIndex.clamp(0, widget.recentChannels.length - 1);
         });
+        _ensureChipVisible(
+          _recentScrollController,
+          _recentItemKeys,
+          _focusedRecentIndex,
+          section: _BottomBarSection.recents,
+        );
       }
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.arrowUp) {
-      if (_focusedSection == 1) {
-        setState(() => _focusedSection = 0);
+      if (_focusedSection == _BottomBarSection.recents) {
+        if (widget.favoriteChannels.isNotEmpty) {
+          setState(() {
+            _focusedSection = _BottomBarSection.favorites;
+            _focusedFavoriteIndex = _focusedFavoriteIndex.clamp(0, widget.favoriteChannels.length - 1);
+          });
+          _ensureChipVisible(
+            _favoritesScrollController,
+            _favoriteItemKeys,
+            _focusedFavoriteIndex,
+            section: _BottomBarSection.favorites,
+          );
+        } else {
+          setState(() => _focusedSection = _BottomBarSection.actions);
+        }
+      } else if (_focusedSection == _BottomBarSection.favorites) {
+        setState(() => _focusedSection = _BottomBarSection.actions);
       } else {
         widget.onClose();
       }
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.arrowLeft) {
-      setState(() {
-        if (_focusedSection == 0 && _focusedActionIndex > 0) {
-          _focusedActionIndex--;
-        } else if (_focusedSection == 1 && _focusedRecentIndex > 0) {
-          _focusedRecentIndex--;
-        }
-      });
+      if (_focusedSection == _BottomBarSection.actions && _focusedActionIndex > 0) {
+        setState(() => _focusedActionIndex--);
+      } else if (_focusedSection == _BottomBarSection.favorites && _focusedFavoriteIndex > 0) {
+        setState(() => _focusedFavoriteIndex--);
+        _ensureChipVisible(
+          _favoritesScrollController,
+          _favoriteItemKeys,
+          _focusedFavoriteIndex,
+          section: _BottomBarSection.favorites,
+        );
+      } else if (_focusedSection == _BottomBarSection.recents && _focusedRecentIndex > 0) {
+        setState(() => _focusedRecentIndex--);
+        _ensureChipVisible(
+          _recentScrollController,
+          _recentItemKeys,
+          _focusedRecentIndex,
+          section: _BottomBarSection.recents,
+        );
+      }
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.arrowRight) {
-      setState(() {
-        if (_focusedSection == 0 && _focusedActionIndex < actions.length - 1) {
-          _focusedActionIndex++;
-        } else if (_focusedSection == 1 && _focusedRecentIndex < widget.recentChannels.length - 1) {
-          _focusedRecentIndex++;
-        }
-      });
+      if (_focusedSection == _BottomBarSection.actions && _focusedActionIndex < actions.length - 1) {
+        setState(() => _focusedActionIndex++);
+      } else if (_focusedSection == _BottomBarSection.favorites &&
+          _focusedFavoriteIndex < widget.favoriteChannels.length - 1) {
+        setState(() => _focusedFavoriteIndex++);
+        _ensureChipVisible(
+          _favoritesScrollController,
+          _favoriteItemKeys,
+          _focusedFavoriteIndex,
+          section: _BottomBarSection.favorites,
+        );
+      } else if (_focusedSection == _BottomBarSection.recents &&
+          _focusedRecentIndex < widget.recentChannels.length - 1) {
+        setState(() => _focusedRecentIndex++);
+        _ensureChipVisible(
+          _recentScrollController,
+          _recentItemKeys,
+          _focusedRecentIndex,
+          section: _BottomBarSection.recents,
+        );
+      }
       return KeyEventResult.handled;
     }
     if (key.isSelectKey && event is KeyDownEvent) {
-      if (_focusedSection == 0 && actions.isNotEmpty) {
+      if (_focusedSection == _BottomBarSection.actions && actions.isNotEmpty) {
         actions[_focusedActionIndex.clamp(0, actions.length - 1)].onPressed();
-      } else if (_focusedSection == 1 && widget.recentChannels.isNotEmpty) {
+      } else if (_focusedSection == _BottomBarSection.favorites && widget.favoriteChannels.isNotEmpty) {
+        _selectFavorite(widget.favoriteChannels[_focusedFavoriteIndex.clamp(0, widget.favoriteChannels.length - 1)]);
+      } else if (_focusedSection == _BottomBarSection.recents && widget.recentChannels.isNotEmpty) {
         widget.onSelectRecent(widget.recentChannels[_focusedRecentIndex.clamp(0, widget.recentChannels.length - 1)]);
       }
       return KeyEventResult.handled;
@@ -304,16 +516,114 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
     Widget buildActionPill(_QuickActionItem item, int index) {
       return _ActionPill(
         item: item,
-        focused: _focusedSection == 0 && index == activeActionIdx,
+        focused: _focusedSection == _BottomBarSection.actions && index == activeActionIdx,
         accentColor: widget.accentColor,
         compact: isCompact,
         onTap: () {
           setState(() {
-            _focusedSection = 0;
+            _focusedSection = _BottomBarSection.actions;
             _focusedActionIndex = index;
           });
           item.onPressed();
         },
+      );
+    }
+
+    Widget buildHorizontalChannelStrip({
+      required List<LiveTvChannel> channels,
+      required ScrollController scrollController,
+      required List<GlobalKey> itemKeys,
+      required _BottomBarSection section,
+      required int focusedIndex,
+      required ValueChanged<int> onFocusIndex,
+      required ValueChanged<LiveTvChannel> onSelect,
+    }) {
+      final scrollBehavior = ScrollConfiguration.of(context).copyWith(
+        dragDevices: {
+          ...ScrollConfiguration.of(context).dragDevices,
+          PointerDeviceKind.mouse,
+          PointerDeviceKind.trackpad,
+          PointerDeviceKind.touch,
+        },
+      );
+
+      return Listener(
+        onPointerSignal: (event) {
+          if (event is PointerScrollEvent && scrollController.hasClients) {
+            if (event.scrollDelta.dx != 0 || event.scrollDelta.dy != 0) {
+              _horizontalStripScrollConsumed[event] = true;
+            }
+            // Translate vertical mouse-wheel scrolling into horizontal strip scrolling;
+            // horizontal deltas (dx != 0) are already handled natively by ListView.
+            if (event.scrollDelta.dx == 0 && event.scrollDelta.dy != 0) {
+              GestureBinding.instance.pointerSignalResolver.register(event, (resolvedEvent) {
+                if (!mounted || !scrollController.hasClients) return;
+                final scrollEvent = resolvedEvent as PointerScrollEvent;
+                final next = (scrollController.offset + scrollEvent.scrollDelta.dy).clamp(
+                  0.0,
+                  scrollController.position.maxScrollExtent,
+                );
+                scrollController.jumpTo(next);
+              });
+            }
+          }
+        },
+        child: SizedBox(
+          height: 42,
+          child: ScrollConfiguration(
+            behavior: scrollBehavior,
+            child: ListView.separated(
+              controller: scrollController,
+              scrollDirection: Axis.horizontal,
+              itemCount: channels.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              itemBuilder: (context, index) {
+                final item = channels[index];
+                final focused = _focusedSection == section && index == focusedIndex;
+                return ClickableCursor(
+                  key: _itemKeyAt(itemKeys, index),
+                  child: GestureDetector(
+                    onTap: () {
+                      setState(() {
+                        _focusedSection = section;
+                        onFocusIndex(index);
+                      });
+                      onSelect(item);
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: focused ? LiveTvGuidePalette.cellFocused : LiveTvGuidePalette.surfaceElevated,
+                        borderRadius: const BorderRadius.all(Radius.circular(10)),
+                        border: Border.fromBorderSide(
+                          BorderSide(
+                            color: focused ? widget.accentColor : LiveTvGuidePalette.borderSubtle,
+                            width: focused ? 2 : 1,
+                          ),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          ChannelLogoBadge(channel: item, width: 28, height: 20),
+                          const SizedBox(width: 8),
+                          Text(
+                            item.displayName,
+                            style: const TextStyle(
+                              color: LiveTvGuidePalette.textPrimary,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
       );
     }
 
@@ -733,6 +1043,35 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
                   ],
                 ),
 
+              // Favorites Quick-Switch Strip
+              if (widget.favoriteChannels.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    AppIcon(Symbols.star_rounded, size: 13, color: widget.accentColor),
+                    const SizedBox(width: 5),
+                    Text(
+                      t.liveTv.favorites,
+                      style: const TextStyle(
+                        color: LiveTvGuidePalette.textSecondary,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                buildHorizontalChannelStrip(
+                  channels: widget.favoriteChannels,
+                  scrollController: _favoritesScrollController,
+                  itemKeys: _favoriteItemKeys,
+                  section: _BottomBarSection.favorites,
+                  focusedIndex: _focusedFavoriteIndex,
+                  onFocusIndex: (idx) => _focusedFavoriteIndex = idx,
+                  onSelect: _selectFavorite,
+                ),
+              ],
+
               // Recent Channels Quick-Switch Strip
               if (widget.recentChannels.isNotEmpty) ...[
                 const SizedBox(height: 12),
@@ -745,50 +1084,14 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
                   ),
                 ),
                 const SizedBox(height: 6),
-                SizedBox(
-                  height: 42,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: widget.recentChannels.length,
-                    separatorBuilder: (_, _) => const SizedBox(width: 8),
-                    itemBuilder: (context, index) {
-                      final recent = widget.recentChannels[index];
-                      final focused = _focusedSection == 1 && index == _focusedRecentIndex;
-                      return ClickableCursor(
-                        child: GestureDetector(
-                          onTap: () => widget.onSelectRecent(recent),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                            decoration: BoxDecoration(
-                              color: focused ? LiveTvGuidePalette.cellFocused : LiveTvGuidePalette.surfaceElevated,
-                              borderRadius: const BorderRadius.all(Radius.circular(10)),
-                              border: Border.fromBorderSide(
-                                BorderSide(
-                                  color: focused ? widget.accentColor : LiveTvGuidePalette.borderSubtle,
-                                  width: focused ? 2 : 1,
-                                ),
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                ChannelLogoBadge(channel: recent, width: 28, height: 20),
-                                const SizedBox(width: 8),
-                                Text(
-                                  recent.displayName,
-                                  style: const TextStyle(
-                                    color: LiveTvGuidePalette.textPrimary,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
+                buildHorizontalChannelStrip(
+                  channels: widget.recentChannels,
+                  scrollController: _recentScrollController,
+                  itemKeys: _recentItemKeys,
+                  section: _BottomBarSection.recents,
+                  focusedIndex: _focusedRecentIndex,
+                  onFocusIndex: (idx) => _focusedRecentIndex = idx,
+                  onSelect: widget.onSelectRecent,
                 ),
               ],
             ],
@@ -806,7 +1109,9 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
     if (_showDesktopVolumeSlider) {
       bar = Listener(
         onPointerSignal: (event) {
-          if (event is PointerScrollEvent && event.scrollDelta.dy != 0) {
+          if (event is PointerScrollEvent &&
+              event.scrollDelta.dy != 0 &&
+              _horizontalStripScrollConsumed[event] != true) {
             widget.volumeController?.adjust(event.scrollDelta.dy < 0 ? 5.0 : -5.0);
           }
         },
