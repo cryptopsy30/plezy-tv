@@ -139,6 +139,7 @@ class _QuickSettingsDrawerState extends State<QuickSettingsDrawer> {
   }
 
   String _defaultViewLabel(LiveTvDefaultView view) => switch (view) {
+    LiveTvDefaultView.bottomInfoBar => t.liveTvGuide.actionBottomInfo,
     LiveTvDefaultView.previewGuide => t.liveTvGuide.previewGuide,
     LiveTvDefaultView.transparentEpg => t.liveTvGuide.overlayGuide,
     LiveTvDefaultView.sideChannelList => t.liveTvGuide.channelList,

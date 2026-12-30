@@ -101,6 +101,7 @@ class _EpgGridViewState extends State<EpgGridView> {
   int _focusedRow = 0;
   int _focusedProgramIndex = 0;
   bool _hasFocus = false;
+  bool _userMovedFocus = false;
 
   FocusNode get _effectiveFocusNode => widget.focusNode ?? _internalFocusNode;
 
@@ -116,6 +117,7 @@ class _EpgGridViewState extends State<EpgGridView> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _scrollToNow();
+        _scrollRowIntoView(_focusedRow);
         _notifyFocus();
       }
     });
@@ -127,6 +129,17 @@ class _EpgGridViewState extends State<EpgGridView> {
     if (widget.channels.isNotEmpty && _focusedRow >= widget.channels.length) {
       _focusedRow = widget.channels.length - 1;
       _focusedProgramIndex = 0;
+    }
+    if (!_userMovedFocus &&
+        ((oldWidget.playingChannel == null && widget.playingChannel != null) ||
+            (oldWidget.channels.isEmpty && widget.channels.isNotEmpty && widget.playingChannel != null))) {
+      _syncInitialFocusToPlaying();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _scrollRowIntoView(_focusedRow);
+          _notifyFocus();
+        }
+      });
     }
     if (oldWidget.gridStart != widget.gridStart) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -154,7 +167,10 @@ class _EpgGridViewState extends State<EpgGridView> {
     if (playing == null || widget.channels.isEmpty) return;
     final playingKey = liveTvChannelScopeKey(playing);
     final idx = widget.channels.indexWhere((c) => liveTvChannelScopeKey(c) == playingKey);
-    if (idx >= 0) _focusedRow = idx;
+    if (idx >= 0) {
+      _focusedRow = idx;
+      _focusedProgramIndex = _currentProgramIndexForRow(idx);
+    }
   }
 
   void _onHeaderHScroll() {
@@ -251,6 +267,7 @@ class _EpgGridViewState extends State<EpgGridView> {
 
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.arrowDown) {
+      _userMovedFocus = true;
       if (_focusedRow < widget.channels.length - 1) {
         setState(() {
           _focusedRow++;
@@ -262,6 +279,7 @@ class _EpgGridViewState extends State<EpgGridView> {
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.arrowUp) {
+      _userMovedFocus = true;
       if (_focusedRow > 0) {
         setState(() {
           _focusedRow--;
@@ -275,6 +293,7 @@ class _EpgGridViewState extends State<EpgGridView> {
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.arrowRight) {
+      _userMovedFocus = true;
       final channel = widget.channels[_focusedRow];
       final programs = _visibleProgramsFor(channel);
       if (programs.isNotEmpty && _focusedProgramIndex < programs.length - 1) {
@@ -288,6 +307,7 @@ class _EpgGridViewState extends State<EpgGridView> {
     }
     if (key == LogicalKeyboardKey.arrowLeft) {
       if (_focusedProgramIndex > 0) {
+        _userMovedFocus = true;
         final channel = widget.channels[_focusedRow];
         final programs = _visibleProgramsFor(channel);
         setState(() => _focusedProgramIndex--);
@@ -526,6 +546,7 @@ class _EpgGridViewState extends State<EpgGridView> {
     return GestureDetector(
       onTap: () {
         setState(() {
+          _userMovedFocus = true;
           _focusedRow = rowIndex;
           _focusedProgramIndex = _currentProgramIndexForRow(rowIndex);
         });
@@ -598,6 +619,7 @@ class _EpgGridViewState extends State<EpgGridView> {
       return GestureDetector(
         onTap: () {
           setState(() {
+            _userMovedFocus = true;
             _focusedRow = rowIndex;
             _focusedProgramIndex = 0;
           });
@@ -703,6 +725,7 @@ class _EpgGridViewState extends State<EpgGridView> {
       child: GestureDetector(
         onTap: () {
           setState(() {
+            _userMovedFocus = true;
             _focusedRow = rowIndex;
             _focusedProgramIndex = programIndex;
           });
@@ -717,6 +740,7 @@ class _EpgGridViewState extends State<EpgGridView> {
             ? null
             : () {
                 setState(() {
+                  _userMovedFocus = true;
                   _focusedRow = rowIndex;
                   _focusedProgramIndex = programIndex;
                 });
@@ -727,6 +751,7 @@ class _EpgGridViewState extends State<EpgGridView> {
             ? null
             : () {
                 setState(() {
+                  _userMovedFocus = true;
                   _focusedRow = rowIndex;
                   _focusedProgramIndex = programIndex;
                 });

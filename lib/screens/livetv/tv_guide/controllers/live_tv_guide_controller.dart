@@ -28,7 +28,7 @@ class LiveTvGuideController extends ChangeNotifier {
 
   final LiveTvHistoryStore? _historyStore;
 
-  LiveTvOverlayMode _mode = LiveTvOverlayMode.previewGuide;
+  LiveTvOverlayMode _mode = LiveTvOverlayMode.bottomInfoBar;
   LiveTvOverlayMode _returnMode = LiveTvOverlayMode.fullscreen;
   List<LiveTvChannel> _rawChannels = const [];
   List<LiveTvChannel> _allChannels = const [];
@@ -52,7 +52,7 @@ class LiveTvGuideController extends ChangeNotifier {
   double _overlayOpacity = 0.78;
   bool _autoPreviewOnFocus = false;
   bool _enableFrostedBlur = false;
-  LiveTvDefaultView _defaultView = LiveTvDefaultView.previewGuide;
+  LiveTvDefaultView _defaultView = LiveTvDefaultView.bottomInfoBar;
   LiveTvRowDensity _rowDensity = LiveTvRowDensity.normal;
   LiveTvAccentPreset _accentPreset = LiveTvAccentPreset.monochrome;
   bool _showChannelNumbers = true;
@@ -76,7 +76,6 @@ class LiveTvGuideController extends ChangeNotifier {
       _autoPreviewOnFocus = historyStore.autoPreviewOnFocus;
       _enableFrostedBlur = historyStore.enableFrostedBlur;
       _defaultView = historyStore.defaultView;
-      _mode = _defaultView.toOverlayMode();
       _rowDensity = historyStore.rowDensity;
       _accentPreset = historyStore.accentPreset;
       _showChannelNumbers = historyStore.showChannelNumbers;
@@ -89,6 +88,7 @@ class LiveTvGuideController extends ChangeNotifier {
       _customChannelOrder = List<String>.of(historyStore.customChannelOrder);
       _channelSortOrder = historyStore.channelSortOrder;
     }
+    _mode = _defaultView.toOverlayMode();
   }
 
   LiveTvOverlayMode get mode => _mode;
@@ -717,13 +717,21 @@ class LiveTvGuideController extends ChangeNotifier {
     return results;
   }
 
-  /// Resolve the initial channel to preview/tune upon entering Live TV (last watched or first channel).
+  /// Resolve the initial channel to preview/tune upon entering Live TV
+  /// (last watched channel, most recent available channel, or first channel).
   LiveTvChannel? resolveInitialPreviewChannel() {
     if (_allChannels.isEmpty) return null;
-    final lastKey = _historyStore?.lastChannelScopeKey;
-    if (lastKey != null) {
-      for (final ch in _allChannels) {
-        if (liveTvChannelScopeKey(ch) == lastKey) return ch;
+    final store = _historyStore;
+    if (store != null) {
+      final byKey = {for (final ch in _allChannels) liveTvChannelScopeKey(ch): ch};
+      final lastKey = store.lastChannelScopeKey;
+      if (lastKey != null) {
+        final match = byKey[lastKey];
+        if (match != null) return match;
+      }
+      for (final recentKey in store.recentChannelScopeKeys) {
+        final match = byKey[recentKey];
+        if (match != null) return match;
       }
     }
     return _allChannels.first;

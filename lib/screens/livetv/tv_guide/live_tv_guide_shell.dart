@@ -754,12 +754,12 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
       smartGenreLabels: _smartGenreLabels,
     );
     final visibleChannels = _activeChannels;
-    final currentKey = _player.currentChannel == null ? null : liveTvChannelScopeKey(_player.currentChannel!);
+    final displayChannel = _player.displayChannel;
+    final activeKey = displayChannel == null ? null : liveTvChannelScopeKey(displayChannel);
     final recentChannels = _guide
         .resolveRecentChannels(_player.recentScopeKeys)
-        .where((ch) => currentKey == null || liveTvChannelScopeKey(ch) != currentKey)
+        .where((ch) => activeKey == null || liveTvChannelScopeKey(ch) != activeKey)
         .toList(growable: false);
-    final displayChannel = _player.displayChannel;
 
     // Persistent video widget mounted once inside the Stack so Android & Windows
     // native video rects reposition smoothly without ever reloading the stream.
@@ -943,15 +943,11 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                 if (mode == LiveTvOverlayMode.bottomInfoBar)
                   Positioned.fill(
                     child: BottomInfoBar(
-                      channel: _player.currentChannel,
-                      currentProgram: _player.currentChannel == null
-                          ? null
-                          : _guide.currentProgramFor(_player.currentChannel!),
-                      nextProgram: _player.currentChannel == null
-                          ? null
-                          : _guide.nextProgramFor(_player.currentChannel!),
+                      channel: displayChannel,
+                      currentProgram: displayChannel == null ? null : _guide.currentProgramFor(displayChannel),
+                      nextProgram: displayChannel == null ? null : _guide.nextProgramFor(displayChannel),
                       recentChannels: recentChannels,
-                      isFavorite: _player.currentChannel != null && _guide.isFavorite(_player.currentChannel!),
+                      isFavorite: displayChannel != null && _guide.isFavorite(displayChannel),
                       isMuted: _player.isMuted,
                       hasPreviousChannel: _player.previousChannel != null,
                       opacity: _guide.overlayOpacity,
@@ -978,7 +974,7 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                         _guide.enterFullscreen();
                       },
                       onToggleFavorite: () {
-                        final ch = _player.currentChannel;
+                        final ch = displayChannel;
                         if (ch != null && multiServer != null) {
                           unawaited(_guide.toggleFavorite(ch, multiServer));
                         }
