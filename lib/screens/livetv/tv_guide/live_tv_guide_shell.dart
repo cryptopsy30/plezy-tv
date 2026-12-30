@@ -1053,6 +1053,7 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                       onJumpToLive: activePlayer == null ? null : () => unawaited(_player.jumpToLive()),
                       onSelectFavorite: _handleTuneAndFullscreen,
                       onSelectRecent: _handleTuneAndFullscreen,
+                      onRemoveRecent: (ch) => unawaited(_player.removeRecentChannel(ch)),
                       onPreviousChannel: () {
                         unawaited(_player.switchToPreviousChannel(multiServer: multiServer));
                         _guide.enterFullscreen();

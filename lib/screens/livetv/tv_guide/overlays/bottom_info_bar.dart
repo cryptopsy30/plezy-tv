@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../../../../focus/dpad_navigator.dart';
+import '../../../../focus/dpad_select_long_press_controller.dart';
 import '../../../../i18n/strings.g.dart';
 import '../../../../models/livetv_capture_buffer.dart';
 import '../../../../models/livetv_channel.dart';
@@ -53,6 +54,7 @@ class BottomInfoBar extends StatefulWidget {
 
   final ValueChanged<LiveTvChannel>? onSelectFavorite;
   final ValueChanged<LiveTvChannel> onSelectRecent;
+  final ValueChanged<LiveTvChannel>? onRemoveRecent;
   final VoidCallback onPreviousChannel;
   final VoidCallback onToggleFavorite;
   final VoidCallback onOpenTransparentEpg;
@@ -93,6 +95,7 @@ class BottomInfoBar extends StatefulWidget {
     this.onJumpToLive,
     this.onSelectFavorite,
     required this.onSelectRecent,
+    this.onRemoveRecent,
     required this.onPreviousChannel,
     required this.onToggleFavorite,
     required this.onOpenTransparentEpg,
@@ -122,6 +125,7 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
   final ScrollController _recentScrollController = ScrollController();
   final List<GlobalKey> _favoriteItemKeys = [];
   final List<GlobalKey> _recentItemKeys = [];
+  final DpadSelectLongPressController _selectLongPress = DpadSelectLongPressController();
 
   _BottomBarSection _focusedSection = _BottomBarSection.actions;
   int _focusedActionIndex = 0;
@@ -159,6 +163,7 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
       _focusedRecentIndex = 0;
       if (_focusedSection == _BottomBarSection.recents) {
         _focusedSection = widget.favoriteChannels.isNotEmpty ? _BottomBarSection.favorites : _BottomBarSection.actions;
+        _selectLongPress.reset();
       }
     }
   }
@@ -167,6 +172,7 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
   void dispose() {
     _favoritesScrollController.dispose();
     _recentScrollController.dispose();
+    _selectLongPress.dispose();
     _focusNode.dispose();
     super.dispose();
   }
@@ -364,17 +370,81 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
     return '${mins.toString().padLeft(2, '0')}:${secs.toString().padLeft(2, '0')}';
   }
 
+  void _selectFocusedRecent() {
+    if (widget.recentChannels.isEmpty) return;
+    final idx = _focusedRecentIndex.clamp(0, widget.recentChannels.length - 1);
+    widget.onSelectRecent(widget.recentChannels[idx]);
+  }
+
+  void _removeFocusedRecent() {
+    final onRemove = widget.onRemoveRecent;
+    if (onRemove == null || widget.recentChannels.isEmpty) return;
+    final idx = _focusedRecentIndex.clamp(0, widget.recentChannels.length - 1);
+    final target = widget.recentChannels[idx];
+    final remainingCount = widget.recentChannels.length - 1;
+    setState(() {
+      if (remainingCount <= 0) {
+        _focusedSection = widget.favoriteChannels.isNotEmpty
+            ? _BottomBarSection.favorites
+            : _BottomBarSection.actions;
+        _focusedRecentIndex = 0;
+      } else if (_focusedRecentIndex >= remainingCount) {
+        _focusedRecentIndex = remainingCount - 1;
+      }
+    });
+    onRemove(target);
+  }
+
   KeyEventResult _handleKeyEvent(FocusNode _, KeyEvent event) {
-    if (event is! KeyDownEvent && event is! KeyRepeatEvent) return KeyEventResult.ignored;
     final key = event.logicalKey;
+
+    if (key.isSelectKey) {
+      if (SelectKeyUpSuppressor.consumeIfSuppressed(event)) {
+        if (event is KeyUpEvent) _selectLongPress.reset();
+        return KeyEventResult.handled;
+      }
+      if (_focusedSection == _BottomBarSection.recents && widget.recentChannels.isNotEmpty) {
+        if (widget.onRemoveRecent != null) {
+          return _selectLongPress.handleKeyEvent(
+            event,
+            isOwnerActive: () =>
+                mounted &&
+                _focusNode.hasFocus &&
+                _focusedSection == _BottomBarSection.recents &&
+                widget.recentChannels.isNotEmpty,
+            onShortPress: _selectFocusedRecent,
+            onLongPress: _removeFocusedRecent,
+          );
+        }
+        if (event is KeyDownEvent) {
+          _selectFocusedRecent();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      }
+    }
+
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) return KeyEventResult.ignored;
     final actions = _buildAllActions();
 
     if (key.isBackKey && event is KeyDownEvent) {
+      _selectLongPress.reset();
       widget.onClose();
       return KeyEventResult.handled;
     }
 
+    if (_focusedSection == _BottomBarSection.recents &&
+        widget.recentChannels.isNotEmpty &&
+        widget.onRemoveRecent != null &&
+        event is KeyDownEvent &&
+        (key.isContextMenuKey || key == LogicalKeyboardKey.delete || key == LogicalKeyboardKey.backspace)) {
+      _selectLongPress.reset();
+      _removeFocusedRecent();
+      return KeyEventResult.handled;
+    }
+
     if (key == LogicalKeyboardKey.arrowDown) {
+      _selectLongPress.reset();
       if (_focusedSection == _BottomBarSection.actions) {
         if (widget.favoriteChannels.isNotEmpty) {
           setState(() {
@@ -414,6 +484,7 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.arrowUp) {
+      _selectLongPress.reset();
       if (_focusedSection == _BottomBarSection.recents) {
         if (widget.favoriteChannels.isNotEmpty) {
           setState(() {
@@ -437,6 +508,7 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.arrowLeft) {
+      _selectLongPress.reset();
       if (_focusedSection == _BottomBarSection.actions && _focusedActionIndex > 0) {
         setState(() => _focusedActionIndex--);
       } else if (_focusedSection == _BottomBarSection.favorites && _focusedFavoriteIndex > 0) {
@@ -459,6 +531,7 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.arrowRight) {
+      _selectLongPress.reset();
       if (_focusedSection == _BottomBarSection.actions && _focusedActionIndex < actions.length - 1) {
         setState(() => _focusedActionIndex++);
       } else if (_focusedSection == _BottomBarSection.favorites &&
@@ -487,8 +560,6 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
         actions[_focusedActionIndex.clamp(0, actions.length - 1)].onPressed();
       } else if (_focusedSection == _BottomBarSection.favorites && widget.favoriteChannels.isNotEmpty) {
         _selectFavorite(widget.favoriteChannels[_focusedFavoriteIndex.clamp(0, widget.favoriteChannels.length - 1)]);
-      } else if (_focusedSection == _BottomBarSection.recents && widget.recentChannels.isNotEmpty) {
-        widget.onSelectRecent(widget.recentChannels[_focusedRecentIndex.clamp(0, widget.recentChannels.length - 1)]);
       }
       return KeyEventResult.handled;
     }
@@ -537,6 +608,7 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
       required int focusedIndex,
       required ValueChanged<int> onFocusIndex,
       required ValueChanged<LiveTvChannel> onSelect,
+      ValueChanged<LiveTvChannel>? onRemove,
     }) {
       final scrollBehavior = ScrollConfiguration.of(context).copyWith(
         dragDevices: {
@@ -591,7 +663,7 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
                       onSelect(item);
                     },
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      padding: EdgeInsets.fromLTRB(10, 6, onRemove != null ? 6 : 10, 6),
                       decoration: BoxDecoration(
                         color: focused ? LiveTvGuidePalette.cellFocused : LiveTvGuidePalette.surfaceElevated,
                         borderRadius: const BorderRadius.all(Radius.circular(10)),
@@ -615,6 +687,24 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
                               fontWeight: FontWeight.w600,
                             ),
                           ),
+                          if (onRemove != null) ...[
+                            const SizedBox(width: 4),
+                            Tooltip(
+                              message: t.common.delete,
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () => onRemove(item),
+                                child: const Padding(
+                                  padding: EdgeInsets.all(4),
+                                  child: AppIcon(
+                                    Symbols.close_rounded,
+                                    size: 14,
+                                    color: LiveTvGuidePalette.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -1092,6 +1182,7 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
                   focusedIndex: _focusedRecentIndex,
                   onFocusIndex: (idx) => _focusedRecentIndex = idx,
                   onSelect: widget.onSelectRecent,
+                  onRemove: widget.onRemoveRecent,
                 ),
               ],
             ],
@@ -1121,6 +1212,9 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
 
     return Focus(
       focusNode: _focusNode,
+      onFocusChange: (hasFocus) {
+        if (!hasFocus) _selectLongPress.reset();
+      },
       onKeyEvent: _handleKeyEvent,
       child: Stack(
         children: [

@@ -807,6 +807,19 @@ class LiveTvPlayerController extends ChangeNotifier {
     }
   }
 
+  /// Remove [scopeKey] from the recent-channels list and persisted history.
+  Future<void> removeRecentScopeKey(String scopeKey) async {
+    if (_disposed || scopeKey.isEmpty) return;
+    final removed = _recentScopeKeys.remove(scopeKey);
+    if (removed) {
+      notifyListeners();
+    }
+    await _historyStore?.removeRecentChannel(scopeKey);
+  }
+
+  /// Remove [channel] from the recent-channels list and persisted history.
+  Future<void> removeRecentChannel(LiveTvChannel channel) => removeRecentScopeKey(liveTvChannelScopeKey(channel));
+
   Future<void> _recordRecent(LiveTvChannel channel) async {
     final key = liveTvChannelScopeKey(channel);
     _recentScopeKeys.remove(key);
