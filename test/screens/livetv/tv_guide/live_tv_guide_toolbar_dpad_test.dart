@@ -525,76 +525,6 @@ void main() {
     await tester.pump();
     expect(searchOpened, 1);
   });
-}
-
-class _GroupSwitchPreviewHarness extends StatefulWidget {
-  final List<LiveTvChannel> allChannels;
-  final List<LiveTvChannel> newsChannels;
-  final List<LiveTvProgram> Function(LiveTvChannel) programsForChannel;
-  final DateTime now;
-  final VoidCallback onOpenSearch;
-
-  const _GroupSwitchPreviewHarness({
-    required this.allChannels,
-    required this.newsChannels,
-    required this.programsForChannel,
-    required this.now,
-    required this.onOpenSearch,
-  });
-
-  @override
-  State<_GroupSwitchPreviewHarness> createState() => _GroupSwitchPreviewHarnessState();
-}
-
-class _GroupSwitchPreviewHarnessState extends State<_GroupSwitchPreviewHarness> {
-  String _selectedGroupId = 'all';
-  bool _sidebarExpanded = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final activeChannels = _selectedGroupId == 'news' ? widget.newsChannels : widget.allChannels;
-    return PreviewGuideOverlay(
-      groups: [
-        LiveTvGuideGroup(
-          id: 'all',
-          label: 'All Channels',
-          kind: LiveTvGuideGroupKind.all,
-          channelCount: widget.allChannels.length,
-        ),
-        LiveTvGuideGroup(
-          id: 'news',
-          label: 'News',
-          kind: LiveTvGuideGroupKind.genre,
-          channelCount: widget.newsChannels.length,
-        ),
-      ],
-      selectedGroupId: _selectedGroupId,
-      channels: activeChannels,
-      programsForChannel: widget.programsForChannel,
-      isFavorite: (_) => false,
-      playingChannel: widget.allChannels.first,
-      isTuning: false,
-      gridStart: widget.now.subtract(const Duration(minutes: 30)),
-      gridEnd: widget.now.add(const Duration(hours: 3)),
-      isLoadingChannels: false,
-      isLoadingPrograms: false,
-      loadError: null,
-      sidebarExpanded: _sidebarExpanded,
-      onSidebarExpandedChanged: (expanded) => setState(() => _sidebarExpanded = expanded),
-      onSelectGroup: (groupId) => setState(() => _selectedGroupId = groupId),
-      onSelectChannel: (_) {},
-      onFocusChannel: (_) {},
-      onToggleFavorite: (_) {},
-      onExpandPreviewToFullScreen: () {},
-      onOpenSearch: widget.onOpenSearch,
-      onCycleChannelSort: () {},
-      onOpenQuickSettings: () {},
-      onShiftTimeHours: (_) {},
-      onJumpToNow: () {},
-      onReloadGuide: () {},
-      onExitLiveTv: () {},
-    );
-  }
 
   testWidgets('EpgGridView syncs focus and scrolls to playingChannel after async tune unless user moved focus', (
     tester,
@@ -679,4 +609,74 @@ class _GroupSwitchPreviewHarnessState extends State<_GroupSwitchPreviewHarness> 
     await tester.pump();
     expect(selectedChannel?.key, '2');
   });
+}
+
+class _GroupSwitchPreviewHarness extends StatefulWidget {
+  final List<LiveTvChannel> allChannels;
+  final List<LiveTvChannel> newsChannels;
+  final List<LiveTvProgram> Function(LiveTvChannel) programsForChannel;
+  final DateTime now;
+  final VoidCallback onOpenSearch;
+
+  const _GroupSwitchPreviewHarness({
+    required this.allChannels,
+    required this.newsChannels,
+    required this.programsForChannel,
+    required this.now,
+    required this.onOpenSearch,
+  });
+
+  @override
+  State<_GroupSwitchPreviewHarness> createState() => _GroupSwitchPreviewHarnessState();
+}
+
+class _GroupSwitchPreviewHarnessState extends State<_GroupSwitchPreviewHarness> {
+  String _selectedGroupId = 'all';
+  bool _sidebarExpanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final activeChannels = _selectedGroupId == 'news' ? widget.newsChannels : widget.allChannels;
+    return PreviewGuideOverlay(
+      groups: [
+        LiveTvGuideGroup(
+          id: 'all',
+          label: 'All Channels',
+          kind: LiveTvGuideGroupKind.all,
+          channelCount: widget.allChannels.length,
+        ),
+        LiveTvGuideGroup(
+          id: 'news',
+          label: 'News',
+          kind: LiveTvGuideGroupKind.genre,
+          channelCount: widget.newsChannels.length,
+        ),
+      ],
+      selectedGroupId: _selectedGroupId,
+      channels: activeChannels,
+      programsForChannel: widget.programsForChannel,
+      isFavorite: (_) => false,
+      playingChannel: widget.allChannels.first,
+      isTuning: false,
+      gridStart: widget.now.subtract(const Duration(minutes: 30)),
+      gridEnd: widget.now.add(const Duration(hours: 3)),
+      isLoadingChannels: false,
+      isLoadingPrograms: false,
+      loadError: null,
+      sidebarExpanded: _sidebarExpanded,
+      onSidebarExpandedChanged: (expanded) => setState(() => _sidebarExpanded = expanded),
+      onSelectGroup: (groupId) => setState(() => _selectedGroupId = groupId),
+      onSelectChannel: (_) {},
+      onFocusChannel: (_) {},
+      onToggleFavorite: (_) {},
+      onExpandPreviewToFullScreen: () {},
+      onOpenSearch: widget.onOpenSearch,
+      onCycleChannelSort: () {},
+      onOpenQuickSettings: () {},
+      onShiftTimeHours: (_) {},
+      onJumpToNow: () {},
+      onReloadGuide: () {},
+      onExitLiveTv: () {},
+    );
+  }
 }

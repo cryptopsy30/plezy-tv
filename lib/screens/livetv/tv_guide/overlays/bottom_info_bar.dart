@@ -384,9 +384,7 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
     final remainingCount = widget.recentChannels.length - 1;
     setState(() {
       if (remainingCount <= 0) {
-        _focusedSection = widget.favoriteChannels.isNotEmpty
-            ? _BottomBarSection.favorites
-            : _BottomBarSection.actions;
+        _focusedSection = widget.favoriteChannels.isNotEmpty ? _BottomBarSection.favorites : _BottomBarSection.actions;
         _focusedRecentIndex = 0;
       } else if (_focusedRecentIndex >= remainingCount) {
         _focusedRecentIndex = remainingCount - 1;

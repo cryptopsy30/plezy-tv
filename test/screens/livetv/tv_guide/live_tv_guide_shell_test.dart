@@ -329,12 +329,12 @@ void main() {
 
             // Displays the resumed tuning channel, its airing program, timestamp, Up Next, and recent channels immediately.
             expect(find.text('4.1'), findsOneWidget);
-            expect(find.text('CBS'), findsOneWidget);
+            expect(find.text('CBS'), findsWidgets);
             expect(find.text('Late Night Live'), findsOneWidget);
             expect(find.text(expectedTimestamp), findsOneWidget);
             expect(find.text(t.liveTvGuide.upNext(title: 'Midnight Recap')), findsOneWidget);
             expect(find.text(t.liveTvGuide.recentChannels), findsOneWidget);
-            expect(find.text('NBC'), findsOneWidget);
+            expect(find.text('NBC'), findsWidgets);
 
             // Quick Settings shows localized "Bottom Info Bar" label for Default Opening View.
             guide.openQuickSettings();

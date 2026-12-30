@@ -13,6 +13,7 @@ import 'package:plezy/media/media_source_info.dart';
 import 'package:plezy/media/server_capabilities.dart';
 import 'package:plezy/models/livetv_capture_buffer.dart';
 import 'package:plezy/models/livetv_channel.dart';
+import 'package:plezy/models/livetv_guide/live_tv_guide_models.dart';
 import 'package:plezy/models/livetv_program.dart';
 import 'package:plezy/mpv/player/platform/player_android.dart';
 import 'package:plezy/providers/multi_server_provider.dart';
@@ -531,7 +532,7 @@ void main() {
             await tester.pump();
 
             // 1. 30-second UI clock tick updates currentProgramFor across program boundaries without waiting 5m.
-            guide.toggleBottomInfoBar();
+            guide.setMode(LiveTvOverlayMode.bottomInfoBar);
             await tester.pump();
             expect(find.byType(BottomInfoBar), findsOneWidget);
             expect(tester.widget<BottomInfoBar>(find.byType(BottomInfoBar)).currentProgram?.title, 'Early News');

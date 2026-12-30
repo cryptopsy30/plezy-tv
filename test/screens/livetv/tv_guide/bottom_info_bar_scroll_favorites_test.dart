@@ -423,7 +423,7 @@ void main() {
           );
           await tester.pump();
 
-          guide.toggleBottomInfoBar();
+          guide.setMode(LiveTvOverlayMode.bottomInfoBar);
           await tester.pump();
 
           final bottomBar = tester.widget<BottomInfoBar>(find.byType(BottomInfoBar));

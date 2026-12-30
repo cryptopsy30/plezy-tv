@@ -9,6 +9,7 @@ import 'package:plezy/media/live_tv_support.dart';
 import 'package:plezy/media/media_source_info.dart';
 import 'package:plezy/models/livetv_capture_buffer.dart';
 import 'package:plezy/models/livetv_channel.dart';
+import 'package:plezy/models/livetv_guide/live_tv_guide_models.dart';
 import 'package:plezy/mpv/player/platform/player_android.dart';
 import 'package:plezy/screens/livetv/tv_guide/controllers/live_tv_guide_controller.dart';
 import 'package:plezy/screens/livetv/tv_guide/controllers/live_tv_player_controller.dart';
@@ -443,7 +444,7 @@ void main() {
             );
             await tester.pump();
 
-            guide.toggleBottomInfoBar();
+            guide.setMode(LiveTvOverlayMode.bottomInfoBar);
             await tester.pump();
             expect(find.byType(BottomInfoBar), findsOneWidget);
             // ch3 is currently playing; ch2 and ch1 appear in Recent strip.
