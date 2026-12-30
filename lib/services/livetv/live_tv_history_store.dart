@@ -134,6 +134,14 @@ class LiveTvHistoryStore {
     await _prefs.setStringList(_recentChannelsKey, updated);
   }
 
+  Future<void> removeRecentChannel(String channelScopeKey) async {
+    if (channelScopeKey.isEmpty) return;
+    final current = recentChannelScopeKeys;
+    if (!current.contains(channelScopeKey)) return;
+    final updated = current.where((existing) => existing != channelScopeKey).toList(growable: false);
+    await _prefs.setStringList(_recentChannelsKey, updated);
+  }
+
   Future<void> setOverlayOpacity(double value) => _prefs.setDouble(_overlayOpacityKey, value.clamp(0.45, 0.95));
 
   Future<void> setAutoPreviewOnFocus(bool enabled) => _prefs.setBool(_autoPreviewKey, enabled);
