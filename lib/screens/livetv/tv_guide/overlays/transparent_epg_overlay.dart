@@ -46,6 +46,7 @@ class TransparentEpgOverlay extends StatefulWidget {
   final VoidCallback? onEnterPip;
   final bool Function(LiveTvChannel channel, LiveTvProgram program)? hasReminder;
   final void Function(LiveTvChannel channel, LiveTvProgram program)? onProgramOptions;
+  final VoidCallback? onClose;
   final VoidCallback onExitLiveTv;
   final ValueChanged<int> onShiftTimeHours;
   final VoidCallback onJumpToNow;
@@ -77,6 +78,7 @@ class TransparentEpgOverlay extends StatefulWidget {
     this.onEnterPip,
     this.hasReminder,
     this.onProgramOptions,
+    this.onClose,
     required this.onExitLiveTv,
     required this.onShiftTimeHours,
     required this.onJumpToNow,
@@ -117,6 +119,7 @@ class _TransparentEpgOverlayState extends State<TransparentEpgOverlay> {
       if (widget.onEnterPip != null) _TransparentToolbarAction(id: 'pip', onActivate: widget.onEnterPip!),
       _TransparentToolbarAction(id: 'preview_guide', onActivate: widget.onOpenPreviewGuide),
       _TransparentToolbarAction(id: 'quick_settings', onActivate: widget.onOpenQuickSettings),
+      if (widget.onClose != null) _TransparentToolbarAction(id: 'close', onActivate: widget.onClose!),
       _TransparentToolbarAction(id: 'exit', onActivate: widget.onExitLiveTv),
     ];
   }
@@ -225,6 +228,40 @@ class _TransparentEpgOverlayState extends State<TransparentEpgOverlay> {
             focusColor: widget.accentColor,
             onTap: widget.onOpenQuickSettings,
           ),
+          if (widget.onClose != null)
+            Tooltip(
+              message: t.common.close,
+              child: ClickableCursor(
+                child: GestureDetector(
+                  onTap: widget.onClose,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: focusedId == 'close' ? LiveTvGuidePalette.cellFocused : const Color(0x28FFFFFF),
+                      borderRadius: const BorderRadius.all(Radius.circular(8)),
+                      border: focusedId == 'close'
+                          ? Border.fromBorderSide(BorderSide(color: widget.accentColor, width: 2))
+                          : null,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const AppIcon(Symbols.close_rounded, size: 16, color: LiveTvGuidePalette.textPrimary),
+                        const SizedBox(width: 6),
+                        Text(
+                          t.common.close,
+                          style: const TextStyle(
+                            color: LiveTvGuidePalette.textPrimary,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ClickableCursor(
             child: GestureDetector(
               onTap: widget.onExitLiveTv,

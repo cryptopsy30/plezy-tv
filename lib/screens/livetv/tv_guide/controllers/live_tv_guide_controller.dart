@@ -202,8 +202,12 @@ class LiveTvGuideController extends ChangeNotifier {
 
   /// Handle hardware/remote Back button cleanly without accidentally killing the app.
   ///
+  /// When [hasPlayingChannel] is `true`, pressing Back inside [LiveTvOverlayMode.previewGuide]
+  /// dismisses the guide back to full-screen playback rather than exiting Live TV; explicit
+  /// `Exit Live TV` toolbar actions remain available when the viewer wants to leave.
+  ///
   /// Returns `true` when the Back press should exit the Live TV shell back to Plezy Home.
-  bool handleBackPressed({DateTime? now}) {
+  bool handleBackPressed({DateTime? now, bool hasPlayingChannel = false}) {
     switch (_mode) {
       case LiveTvOverlayMode.groupManager:
       case LiveTvOverlayMode.remoteSettings:
@@ -238,6 +242,11 @@ class LiveTvGuideController extends ChangeNotifier {
         notifyListeners();
         return false;
       case LiveTvOverlayMode.previewGuide:
+        if (hasPlayingChannel) {
+          _mode = LiveTvOverlayMode.fullscreen;
+          notifyListeners();
+          return false;
+        }
         return true;
     }
   }
