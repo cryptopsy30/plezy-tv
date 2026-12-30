@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -79,6 +80,12 @@ class LiveTvGuideShell extends StatefulWidget {
 }
 
 class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBindingObserver {
+  // Android TV / Firestick remotes can dispatch both KeyDownEvent(goBack) to the
+  // focus tree and a system route-pop invocation (PopScope.onPopInvokedWithResult)
+  // for a single physical Back press; coalesce duplicates within 150ms so one press
+  // never double-steps the overlay state machine or exits Live TV unexpectedly.
+  static const Duration _duplicateBackGuardWindow = Duration(milliseconds: 150);
+
   final GlobalKey _videoKey = GlobalKey(debugLabel: 'persistent_live_tv_video');
   final FocusNode _fullscreenFocusNode = FocusNode(debugLabel: 'live_tv_fullscreen');
   final DpadSelectLongPressController _selectLongPress = DpadSelectLongPressController();
@@ -101,6 +108,7 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
   final Set<String> _dvrForbiddenServerIds = {};
   Timer? _autoPreviewTimer;
   Timer? _epgRefreshTimer;
+  DateTime? _lastBackHandledAt;
   int _lastShownErrorSeq = 0;
   bool _exiting = false;
 
@@ -392,6 +400,13 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
       unawaited(_exitLiveTv());
       return;
     }
+    final now = clock.now();
+    final lastBack = _lastBackHandledAt;
+    if (lastBack != null && now.difference(lastBack) < _duplicateBackGuardWindow) {
+      return;
+    }
+    _lastBackHandledAt = now;
+
     if (_actionSheetChannel != null && _actionSheetProgram != null) {
       setState(() {
         _actionSheetChannel = null;
@@ -407,7 +422,8 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
       setState(() => _sidebarExpanded = false);
       return;
     }
-    final shouldExit = _guide.handleBackPressed();
+    final hasPlayingChannel = _player.currentChannel != null || _player.tuningChannel != null;
+    final shouldExit = _guide.handleBackPressed(now: now, hasPlayingChannel: hasPlayingChannel);
     if (shouldExit) {
       unawaited(_exitLiveTv());
     }
@@ -904,6 +920,7 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                       onEnterPip: activePlayer == null ? null : _enterPip,
                       hasReminder: _reminders.hasReminder,
                       onProgramOptions: _openProgramActionSheet,
+                      onClose: _guide.enterFullscreen,
                       onExitLiveTv: () => unawaited(_exitLiveTv()),
                       onShiftTimeHours: (hours) {
                         if (multiServer != null) unawaited(_guide.shiftTimeWindow(hours, multiServer));
