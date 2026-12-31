@@ -122,6 +122,8 @@ class QuickSettingsDrawer extends StatefulWidget {
 
 class _QuickSettingsDrawerState extends State<QuickSettingsDrawer> {
   final FocusNode _focusNode = FocusNode(debugLabel: 'quick_settings_drawer');
+  final ScrollController _scrollController = ScrollController();
+  final List<GlobalKey> _itemKeys = [];
   int _focusedIndex = 0;
 
   @override
@@ -134,8 +136,106 @@ class _QuickSettingsDrawerState extends State<QuickSettingsDrawer> {
 
   @override
   void dispose() {
+    _scrollController.dispose();
     _focusNode.dispose();
     super.dispose();
+  }
+
+  GlobalKey _itemKeyAt(int index) {
+    while (_itemKeys.length <= index) {
+      _itemKeys.add(GlobalKey());
+    }
+    return _itemKeys[index];
+  }
+
+  /// Scrolls [index] into the drawer viewport with vertical edge padding when
+  /// its widget is mounted. Returns `settled: false` after a jump so a
+  /// post-frame check can re-verify once variable-height `ListView.builder`
+  /// layout updates `maxScrollExtent`.
+  ({bool mounted, bool settled}) _scrollItemIntoViewNow(int index) {
+    if (!_scrollController.hasClients || index < 0 || index >= _itemKeys.length) {
+      return (mounted: false, settled: false);
+    }
+    final itemContext = _itemKeys[index].currentContext;
+    final scrollableContext = _scrollController.position.context.notificationContext;
+    if (itemContext == null || scrollableContext == null) {
+      return (mounted: false, settled: false);
+    }
+    final itemBox = itemContext.findRenderObject() as RenderBox?;
+    final viewportBox = scrollableContext.findRenderObject() as RenderBox?;
+    if (itemBox == null || viewportBox == null || !itemBox.hasSize || !viewportBox.hasSize) {
+      return (mounted: false, settled: false);
+    }
+
+    final itemTop = itemBox.localToGlobal(Offset.zero, ancestor: viewportBox).dy;
+    final itemBottom = itemTop + itemBox.size.height;
+    final viewportHeight = viewportBox.size.height;
+    const edgePadding = 12.0;
+
+    double? targetOffset;
+    if (itemTop < edgePadding) {
+      targetOffset = _scrollController.offset + itemTop - edgePadding;
+    } else if (itemBottom > viewportHeight - edgePadding) {
+      targetOffset = _scrollController.offset + (itemBottom - (viewportHeight - edgePadding));
+    }
+
+    if (targetOffset != null) {
+      final clamped = targetOffset.clamp(0.0, _scrollController.position.maxScrollExtent);
+      if ((clamped - _scrollController.offset).abs() > 0.5) {
+        _scrollController.jumpTo(clamped);
+        return (mounted: true, settled: false);
+      }
+    }
+    return (mounted: true, settled: true);
+  }
+
+  void _ensureFocusedItemVisible(int index, {int remainingAttempts = 6}) {
+    if (_scrollItemIntoViewNow(index).settled) return;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _focusedIndex != index || !_scrollController.hasClients) return;
+      final status = _scrollItemIntoViewNow(index);
+      if (status.settled || remainingAttempts <= 0) return;
+
+      if (status.mounted) {
+        _ensureFocusedItemVisible(index, remainingAttempts: remainingAttempts - 1);
+        return;
+      }
+
+      // Target row is outside ListView's current cacheExtent (not yet built).
+      // Estimate direction and stride from mounted rows so rapid D-pad repeats
+      // across variable-height entries converge without stalling.
+      int? firstMounted;
+      int? lastMounted;
+      double totalHeight = 0;
+      int measuredCount = 0;
+      for (var i = 0; i < _itemKeys.length; i++) {
+        final ctx = _itemKeys[i].currentContext;
+        if (ctx == null) continue;
+        final box = ctx.findRenderObject() as RenderBox?;
+        if (box == null || !box.hasSize) continue;
+        firstMounted ??= i;
+        lastMounted = i;
+        totalHeight += box.size.height;
+        measuredCount++;
+      }
+
+      final avgStride = measuredCount > 0 ? (totalHeight / measuredCount) : 56.0;
+      final double targetOffset;
+      if (lastMounted != null && index > lastMounted) {
+        targetOffset = _scrollController.offset + (index - lastMounted) * avgStride;
+      } else if (firstMounted != null && index < firstMounted) {
+        targetOffset = _scrollController.offset - (firstMounted - index) * avgStride;
+      } else {
+        targetOffset = index * avgStride;
+      }
+
+      final clamped = targetOffset.clamp(0.0, _scrollController.position.maxScrollExtent);
+      if ((clamped - _scrollController.offset).abs() <= 0.5) return;
+      _scrollController.jumpTo(clamped);
+
+      _ensureFocusedItemVisible(index, remainingAttempts: remainingAttempts - 1);
+    });
   }
 
   String _defaultViewLabel(LiveTvDefaultView view) => switch (view) {
@@ -423,10 +523,12 @@ class _QuickSettingsDrawerState extends State<QuickSettingsDrawer> {
     }
     if (key == LogicalKeyboardKey.arrowDown && _focusedIndex < entries.length - 1) {
       setState(() => _focusedIndex++);
+      _ensureFocusedItemVisible(_focusedIndex);
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.arrowUp && _focusedIndex > 0) {
       setState(() => _focusedIndex--);
+      _ensureFocusedItemVisible(_focusedIndex);
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.arrowLeft) {
@@ -491,79 +593,84 @@ class _QuickSettingsDrawerState extends State<QuickSettingsDrawer> {
             ),
             Expanded(
               child: ListView.builder(
+                controller: _scrollController,
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 itemCount: entries.length,
                 itemBuilder: (context, index) {
                   final entry = entries[index];
                   final focused = index == _focusedIndex.clamp(0, entries.length - 1);
-                  return ClickableCursor(
-                    child: GestureDetector(
-                      onTap: () {
-                        setState(() => _focusedIndex = index);
-                        entry.onActivate();
-                      },
-                      child: Container(
-                        margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-                        decoration: BoxDecoration(
-                          color: focused ? LiveTvGuidePalette.cellFocused : Colors.transparent,
-                          borderRadius: const BorderRadius.all(Radius.circular(10)),
-                          border: Border.fromBorderSide(
-                            BorderSide(color: focused ? accent : Colors.transparent, width: 1.5),
+                  return KeyedSubtree(
+                    key: _itemKeyAt(index),
+                    child: ClickableCursor(
+                      child: GestureDetector(
+                        onTap: () {
+                          setState(() => _focusedIndex = index);
+                          _ensureFocusedItemVisible(index);
+                          entry.onActivate();
+                        },
+                        child: Container(
+                          margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                          decoration: BoxDecoration(
+                            color: focused ? LiveTvGuidePalette.cellFocused : Colors.transparent,
+                            borderRadius: const BorderRadius.all(Radius.circular(10)),
+                            border: Border.fromBorderSide(
+                              BorderSide(color: focused ? accent : Colors.transparent, width: 1.5),
+                            ),
                           ),
-                        ),
-                        child: Row(
-                          children: [
-                            AppIcon(
-                              entry.icon,
-                              size: 18,
-                              color: entry.destructive
-                                  ? LiveTvGuidePalette.liveRed
-                                  : focused
-                                  ? accent
-                                  : LiveTvGuidePalette.textSecondary,
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    entry.title,
-                                    style: TextStyle(
-                                      color: entry.destructive
-                                          ? LiveTvGuidePalette.liveRed
-                                          : LiveTvGuidePalette.textPrimary,
-                                      fontSize: 13.5,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  if (entry.subtitle != null) ...[
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      entry.subtitle!,
-                                      style: const TextStyle(color: LiveTvGuidePalette.textMuted, fontSize: 11),
-                                    ),
-                                  ],
-                                ],
+                          child: Row(
+                            children: [
+                              AppIcon(
+                                entry.icon,
+                                size: 18,
+                                color: entry.destructive
+                                    ? LiveTvGuidePalette.liveRed
+                                    : focused
+                                    ? accent
+                                    : LiveTvGuidePalette.textSecondary,
                               ),
-                            ),
-                            if (entry.toggleValue != null)
-                              Switch(
-                                value: entry.toggleValue!,
-                                activeThumbColor: accent,
-                                onChanged: (_) => entry.onActivate(),
-                              )
-                            else if (entry.trailingText != null)
-                              Text(
-                                entry.trailingText!,
-                                style: TextStyle(
-                                  color: entry.trailingColor ?? accent,
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w700,
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      entry.title,
+                                      style: TextStyle(
+                                        color: entry.destructive
+                                            ? LiveTvGuidePalette.liveRed
+                                            : LiveTvGuidePalette.textPrimary,
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    if (entry.subtitle != null) ...[
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        entry.subtitle!,
+                                        style: const TextStyle(color: LiveTvGuidePalette.textMuted, fontSize: 11),
+                                      ),
+                                    ],
+                                  ],
                                 ),
                               ),
-                          ],
+                              if (entry.toggleValue != null)
+                                Switch(
+                                  value: entry.toggleValue!,
+                                  activeThumbColor: accent,
+                                  onChanged: (_) => entry.onActivate(),
+                                )
+                              else if (entry.trailingText != null)
+                                Text(
+                                  entry.trailingText!,
+                                  style: TextStyle(
+                                    color: entry.trailingColor ?? accent,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
