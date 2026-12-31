@@ -229,16 +229,22 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
   void _ensureSectionVisible(_BottomBarSection section) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _focusedSection != section || !_outerScrollController.hasClients) return;
+      final GlobalKey? key;
       if (section == _BottomBarSection.actions) {
-        if (_outerScrollController.offset > _scrollTolerance) {
+        key = (_focusedActionIndex >= 0 && _focusedActionIndex < _actionItemKeys.length)
+            ? _actionItemKeys[_focusedActionIndex]
+            : null;
+      } else {
+        key = section == _BottomBarSection.favorites ? _favoritesSectionKey : _recentsSectionKey;
+      }
+      final sectionContext = key?.currentContext;
+      final scrollableContext = _outerScrollController.position.context.notificationContext;
+      if (sectionContext == null || scrollableContext == null) {
+        if (section == _BottomBarSection.actions && _outerScrollController.offset > _scrollTolerance) {
           _outerScrollController.jumpTo(0.0);
         }
         return;
       }
-      final key = section == _BottomBarSection.favorites ? _favoritesSectionKey : _recentsSectionKey;
-      final sectionContext = key.currentContext;
-      final scrollableContext = _outerScrollController.position.context.notificationContext;
-      if (sectionContext == null || scrollableContext == null) return;
       final sectionBox = sectionContext.findRenderObject() as RenderBox?;
       final viewportBox = scrollableContext.findRenderObject() as RenderBox?;
       if (sectionBox == null || viewportBox == null || !sectionBox.hasSize || !viewportBox.hasSize) return;
@@ -681,12 +687,14 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
           final exitX = _measuredActionCenterX(exitIndex);
           final target = exitX != null ? _nearestPillInRow(rows.first, exitX) : rows.first.last;
           setState(() => _focusedActionIndex = target.index);
+          _ensureSectionVisible(_BottomBarSection.actions);
           return KeyEventResult.handled;
         }
         final pos = _findActionPosition(rows, _focusedActionIndex);
         if (pos != null && pos.row < rows.length - 1) {
           final nextPill = _nearestPillInRow(rows[pos.row + 1], rows[pos.row][pos.col].centerX);
           setState(() => _focusedActionIndex = nextPill.index);
+          _ensureSectionVisible(_BottomBarSection.actions);
           return KeyEventResult.handled;
         }
         if (widget.favoriteChannels.isNotEmpty) {
@@ -737,7 +745,7 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
         _ensureSectionVisible(_BottomBarSection.actions);
       } else {
         if (_focusedActionIndex == exitIndex) {
-          widget.onClose();
+          if (event is KeyDownEvent) widget.onClose();
           return KeyEventResult.handled;
         }
         final rows = _resolveActionDockRows(navActions.length, utilActions.length);
@@ -745,7 +753,8 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
         if (pos != null && pos.row > 0) {
           final prevPill = _nearestPillInRow(rows[pos.row - 1], rows[pos.row][pos.col].centerX);
           setState(() => _focusedActionIndex = prevPill.index);
-        } else {
+          _ensureSectionVisible(_BottomBarSection.actions);
+        } else if (event is KeyDownEvent) {
           widget.onClose();
         }
       }

@@ -135,6 +135,20 @@ class _QuickSettingsDrawerState extends State<QuickSettingsDrawer> {
   }
 
   @override
+  void didUpdateWidget(covariant QuickSettingsDrawer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final entryCount = _buildEntries().length;
+    if (_itemKeys.length > entryCount) {
+      _itemKeys.removeRange(entryCount, _itemKeys.length);
+    }
+    if (entryCount > 0) {
+      _focusedIndex = _focusedIndex.clamp(0, entryCount - 1);
+    } else {
+      _focusedIndex = 0;
+    }
+  }
+
+  @override
   void dispose() {
     _scrollController.dispose();
     _focusNode.dispose();
@@ -185,12 +199,16 @@ class _QuickSettingsDrawerState extends State<QuickSettingsDrawer> {
         _scrollController.jumpTo(clamped);
         return (mounted: true, settled: false);
       }
+      // If clamped at a stale lazy maxScrollExtent while the row is still
+      // clipped past the viewport, allow a post-frame pass after layout expands.
+      final stillClipped = itemTop < -0.5 || itemBottom > viewportHeight + 0.5;
+      return (mounted: true, settled: !stillClipped);
     }
     return (mounted: true, settled: true);
   }
 
-  void _ensureFocusedItemVisible(int index, {int remainingAttempts = 6}) {
-    if (_scrollItemIntoViewNow(index).settled) return;
+  void _ensureFocusedItemVisible(int index, {int remainingAttempts = 6, bool immediateAttempt = true}) {
+    if (immediateAttempt && _scrollItemIntoViewNow(index).settled) return;
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _focusedIndex != index || !_scrollController.hasClients) return;
@@ -198,7 +216,7 @@ class _QuickSettingsDrawerState extends State<QuickSettingsDrawer> {
       if (status.settled || remainingAttempts <= 0) return;
 
       if (status.mounted) {
-        _ensureFocusedItemVisible(index, remainingAttempts: remainingAttempts - 1);
+        _ensureFocusedItemVisible(index, remainingAttempts: remainingAttempts - 1, immediateAttempt: false);
         return;
       }
 
@@ -231,10 +249,13 @@ class _QuickSettingsDrawerState extends State<QuickSettingsDrawer> {
       }
 
       final clamped = targetOffset.clamp(0.0, _scrollController.position.maxScrollExtent);
-      if ((clamped - _scrollController.offset).abs() <= 0.5) return;
-      _scrollController.jumpTo(clamped);
+      if ((clamped - _scrollController.offset).abs() > 0.5) {
+        _scrollController.jumpTo(clamped);
+      } else if (lastMounted == null || index <= lastMounted) {
+        return;
+      }
 
-      _ensureFocusedItemVisible(index, remainingAttempts: remainingAttempts - 1);
+      _ensureFocusedItemVisible(index, remainingAttempts: remainingAttempts - 1, immediateAttempt: false);
     });
   }
 
@@ -535,7 +556,7 @@ class _QuickSettingsDrawerState extends State<QuickSettingsDrawer> {
       final entry = entries[_focusedIndex.clamp(0, entries.length - 1)];
       if (entry.onStep != null) {
         entry.onStep!(-1);
-      } else {
+      } else if (event is KeyDownEvent) {
         widget.onClose();
       }
       return KeyEventResult.handled;

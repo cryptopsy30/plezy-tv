@@ -501,6 +501,14 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
   void _dismissOverlay() {
     if (!_initialized) return;
     final now = clock.now();
+    final lastBack = _lastBackHandledAt;
+    // Guard against reverse-order dual-dispatch (PopScope before KeyDownEvent)
+    // transitioning quickSettings -> previewGuide -> exitLiveTv when no channel is playing.
+    if (lastBack != null &&
+        now.difference(lastBack) < _duplicateBackGuardWindow &&
+        _guide.mode == LiveTvOverlayMode.previewGuide) {
+      return;
+    }
     _lastBackHandledAt = now;
     if (_guide.mode == LiveTvOverlayMode.fullscreen) return;
     final hasPlayingChannel = _player.currentChannel != null || _player.tuningChannel != null;
@@ -532,6 +540,7 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
 
   void _closeProgramActionSheet() {
     if (_actionSheetChannel == null && _actionSheetProgram == null) return;
+    _lastBackHandledAt = clock.now();
     setState(() {
       _actionSheetChannel = null;
       _actionSheetProgram = null;
