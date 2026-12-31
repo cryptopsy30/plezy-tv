@@ -117,12 +117,20 @@ class BottomInfoBar extends StatefulWidget {
 
 enum _BottomBarSection { actions, favorites, recents }
 
+enum _ChipScrollStatus { settled, adjusted, unmounted }
+
 class _BottomInfoBarState extends State<BottomInfoBar> {
   static final Expando<bool> _horizontalStripScrollConsumed = Expando<bool>();
+  static const double _stripEdgePadding = 28.0;
+  static const double _scrollTolerance = 0.5;
+  static const int _maxScrollSettleAttempts = 12;
 
   final FocusNode _focusNode = FocusNode(debugLabel: 'bottom_info_bar');
+  final ScrollController _outerScrollController = ScrollController();
   final ScrollController _favoritesScrollController = ScrollController();
   final ScrollController _recentScrollController = ScrollController();
+  final GlobalKey _favoritesSectionKey = GlobalKey();
+  final GlobalKey _recentsSectionKey = GlobalKey();
   final List<GlobalKey> _favoriteItemKeys = [];
   final List<GlobalKey> _recentItemKeys = [];
   final DpadSelectLongPressController _selectLongPress = DpadSelectLongPressController();
@@ -166,10 +174,15 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
         _selectLongPress.reset();
       }
     }
+    if (widget.favoriteChannels.length != oldWidget.favoriteChannels.length ||
+        widget.recentChannels.length != oldWidget.recentChannels.length) {
+      _ensureFocusedSectionAndChipVisible();
+    }
   }
 
   @override
   void dispose() {
+    _outerScrollController.dispose();
     _favoritesScrollController.dispose();
     _recentScrollController.dispose();
     _selectLongPress.dispose();
@@ -184,33 +197,110 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
     return pool[index];
   }
 
-  bool _scrollChipIntoViewNow(ScrollController controller, List<GlobalKey> keys, int index) {
-    if (!controller.hasClients || index < 0 || index >= keys.length) return false;
+  void _ensureFocusedSectionAndChipVisible() {
+    _ensureSectionVisible(_focusedSection);
+    if (_focusedSection == _BottomBarSection.favorites && widget.favoriteChannels.isNotEmpty) {
+      _ensureChipVisible(
+        _favoritesScrollController,
+        _favoriteItemKeys,
+        _focusedFavoriteIndex,
+        section: _BottomBarSection.favorites,
+      );
+    } else if (_focusedSection == _BottomBarSection.recents && widget.recentChannels.isNotEmpty) {
+      _ensureChipVisible(
+        _recentScrollController,
+        _recentItemKeys,
+        _focusedRecentIndex,
+        section: _BottomBarSection.recents,
+      );
+    }
+  }
+
+  void _ensureSectionVisible(_BottomBarSection section) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _focusedSection != section || !_outerScrollController.hasClients) return;
+      if (section == _BottomBarSection.actions) {
+        if (_outerScrollController.offset > _scrollTolerance) {
+          _outerScrollController.jumpTo(0.0);
+        }
+        return;
+      }
+      final key = section == _BottomBarSection.favorites ? _favoritesSectionKey : _recentsSectionKey;
+      final sectionContext = key.currentContext;
+      final scrollableContext = _outerScrollController.position.context.notificationContext;
+      if (sectionContext == null || scrollableContext == null) return;
+      final sectionBox = sectionContext.findRenderObject() as RenderBox?;
+      final viewportBox = scrollableContext.findRenderObject() as RenderBox?;
+      if (sectionBox == null || viewportBox == null || !sectionBox.hasSize || !viewportBox.hasSize) return;
+
+      final sectionTop = sectionBox.localToGlobal(Offset.zero, ancestor: viewportBox).dy;
+      final sectionBottom = sectionTop + sectionBox.size.height;
+      final viewportHeight = viewportBox.size.height;
+
+      double? targetOffset;
+      if (sectionTop < 0) {
+        targetOffset = _outerScrollController.offset + sectionTop;
+      } else if (sectionBottom > viewportHeight) {
+        targetOffset = _outerScrollController.offset + (sectionBottom - viewportHeight);
+      }
+      if (targetOffset != null) {
+        final clamped = targetOffset.clamp(0.0, _outerScrollController.position.maxScrollExtent);
+        if ((clamped - _outerScrollController.offset).abs() > _scrollTolerance) {
+          _outerScrollController.jumpTo(clamped);
+        }
+      }
+    });
+  }
+
+  _ChipScrollStatus _measureAndScrollChip(ScrollController controller, List<GlobalKey> keys, int index) {
+    if (!controller.hasClients || index < 0 || index >= keys.length) return _ChipScrollStatus.unmounted;
     final chipContext = keys[index].currentContext;
     final scrollableContext = controller.position.context.notificationContext;
-    if (chipContext == null || scrollableContext == null) return false;
+    if (chipContext == null || scrollableContext == null) return _ChipScrollStatus.unmounted;
     final chipBox = chipContext.findRenderObject() as RenderBox?;
     final viewportBox = scrollableContext.findRenderObject() as RenderBox?;
-    if (chipBox == null || viewportBox == null || !chipBox.hasSize || !viewportBox.hasSize) return false;
+    if (chipBox == null || viewportBox == null || !chipBox.hasSize || !viewportBox.hasSize) {
+      return _ChipScrollStatus.unmounted;
+    }
 
     final chipLeft = chipBox.localToGlobal(Offset.zero, ancestor: viewportBox).dx;
-    final chipRight = chipLeft + chipBox.size.width;
+    final chipWidth = chipBox.size.width;
+    final chipRight = chipLeft + chipWidth;
     final viewportWidth = viewportBox.size.width;
-    const edgePadding = 12.0;
+    final maxExtent = controller.position.maxScrollExtent;
+
+    // Shrink look-ahead padding gracefully if a single chip is nearly as wide as the viewport
+    // so left/right adjustments never oscillate.
+    final effectivePadding = chipWidth >= viewportWidth - (_stripEdgePadding * 2)
+        ? ((viewportWidth - chipWidth) / 2).clamp(0.0, _stripEdgePadding)
+        : _stripEdgePadding;
 
     double? targetOffset;
-    if (chipLeft < edgePadding) {
-      targetOffset = controller.offset + chipLeft - edgePadding;
-    } else if (chipRight > viewportWidth - edgePadding) {
-      targetOffset = controller.offset + (chipRight - (viewportWidth - edgePadding));
+    if (chipLeft < effectivePadding - _scrollTolerance) {
+      targetOffset = controller.offset + chipLeft - effectivePadding;
+    } else if (chipRight > viewportWidth - effectivePadding + _scrollTolerance) {
+      targetOffset = controller.offset + (chipRight - (viewportWidth - effectivePadding));
     }
-    if (targetOffset != null) {
-      final clamped = targetOffset.clamp(0.0, controller.position.maxScrollExtent);
-      if ((clamped - controller.offset).abs() > 0.5) {
-        controller.jumpTo(clamped);
-      }
+
+    if (targetOffset == null) {
+      return _ChipScrollStatus.settled;
     }
-    return true;
+
+    final clamped = targetOffset.clamp(0.0, maxExtent);
+    if ((clamped - controller.offset).abs() > _scrollTolerance) {
+      controller.jumpTo(clamped);
+      // Re-verify post-frame: lazy ListView.separated may expand maxScrollExtent
+      // after laying out newly scrolled-in chips.
+      return _ChipScrollStatus.adjusted;
+    }
+
+    // Already at a scroll boundary (0.0 or maxScrollExtent). Only treat as settled
+    // if the chip is genuinely inside the viewport bounds; otherwise wait for layout
+    // to refresh maxScrollExtent on the next frame.
+    if (chipLeft >= -_scrollTolerance && chipRight <= viewportWidth + _scrollTolerance) {
+      return _ChipScrollStatus.settled;
+    }
+    return _ChipScrollStatus.adjusted;
   }
 
   void _ensureChipVisible(
@@ -218,7 +308,8 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
     List<GlobalKey> keys,
     int index, {
     required _BottomBarSection section,
-    int remainingAttempts = 4,
+    int remainingAttempts = _maxScrollSettleAttempts,
+    bool immediateAttempt = true,
   }) {
     bool isStillTarget() {
       if (!mounted || _focusedSection != section) return false;
@@ -226,46 +317,71 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
       return currentIndex == index;
     }
 
-    if (_scrollChipIntoViewNow(controller, keys, index)) return;
+    // Attempt an immediate jump for snappy feedback when the chip is already mounted,
+    // but always verify post-frame after setState's layout pass and lazy extent updates.
+    if (immediateAttempt) {
+      _measureAndScrollChip(controller, keys, index);
+    }
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!isStillTarget() || !controller.hasClients) return;
-      if (_scrollChipIntoViewNow(controller, keys, index)) return;
-      if (remainingAttempts <= 0) return;
+      final status = _measureAndScrollChip(controller, keys, index);
+      if (status == _ChipScrollStatus.settled || remainingAttempts <= 0) return;
 
-      // Target chip is outside ListView's current cacheExtent (not yet built).
-      // Estimate direction and stride from currently mounted chips so jumping
-      // past many wide or narrow items converges reliably without stalling.
-      int? firstMounted;
-      int? lastMounted;
-      double totalWidth = 0;
-      int measuredCount = 0;
-      for (var i = 0; i < keys.length; i++) {
-        final ctx = keys[i].currentContext;
-        if (ctx == null) continue;
-        final box = ctx.findRenderObject() as RenderBox?;
-        if (box == null || !box.hasSize) continue;
-        firstMounted ??= i;
-        lastMounted = i;
-        totalWidth += box.size.width + 8.0;
-        measuredCount++;
+      if (status == _ChipScrollStatus.unmounted) {
+        // Target chip is outside ListView's current cacheExtent (not yet built).
+        // Estimate direction and stride from currently mounted chips so jumping
+        // past many wide or narrow items converges reliably without stalling.
+        int? firstMounted;
+        int? lastMounted;
+        double totalWidth = 0;
+        int measuredCount = 0;
+        for (var i = 0; i < keys.length; i++) {
+          final ctx = keys[i].currentContext;
+          if (ctx == null) continue;
+          final box = ctx.findRenderObject() as RenderBox?;
+          if (box == null || !box.hasSize) continue;
+          firstMounted ??= i;
+          lastMounted = i;
+          totalWidth += box.size.width + 8.0;
+          measuredCount++;
+        }
+
+        final avgStride = measuredCount > 0 ? (totalWidth / measuredCount) : 132.0;
+        final double targetOffset;
+        if (lastMounted != null && index > lastMounted) {
+          targetOffset = controller.offset + (index - lastMounted) * avgStride;
+        } else if (firstMounted != null && index < firstMounted) {
+          targetOffset = controller.offset - (firstMounted - index) * avgStride;
+        } else {
+          targetOffset = index * avgStride;
+        }
+
+        final clamped = targetOffset.clamp(0.0, controller.position.maxScrollExtent);
+        if ((clamped - controller.offset).abs() <= _scrollTolerance) {
+          if (remainingAttempts > 1 && lastMounted != null && index > lastMounted) {
+            _ensureChipVisible(
+              controller,
+              keys,
+              index,
+              section: section,
+              remainingAttempts: remainingAttempts - 1,
+              immediateAttempt: false,
+            );
+          }
+          return;
+        }
+        controller.jumpTo(clamped);
       }
 
-      final avgStride = measuredCount > 0 ? (totalWidth / measuredCount) : 132.0;
-      final double targetOffset;
-      if (lastMounted != null && index > lastMounted) {
-        targetOffset = controller.offset + (index - lastMounted) * avgStride;
-      } else if (firstMounted != null && index < firstMounted) {
-        targetOffset = controller.offset - (firstMounted - index) * avgStride;
-      } else {
-        targetOffset = index * avgStride;
-      }
-
-      final clamped = targetOffset.clamp(0.0, controller.position.maxScrollExtent);
-      if ((clamped - controller.offset).abs() <= 0.5) return;
-      controller.jumpTo(clamped);
-
-      _ensureChipVisible(controller, keys, index, section: section, remainingAttempts: remainingAttempts - 1);
+      _ensureChipVisible(
+        controller,
+        keys,
+        index,
+        section: section,
+        remainingAttempts: remainingAttempts - 1,
+        immediateAttempt: false,
+      );
     });
   }
 
@@ -391,6 +507,7 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
       }
     });
     onRemove(target);
+    _ensureFocusedSectionAndChipVisible();
   }
 
   KeyEventResult _handleKeyEvent(FocusNode _, KeyEvent event) {
@@ -449,35 +566,20 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
             _focusedSection = _BottomBarSection.favorites;
             _focusedFavoriteIndex = _focusedFavoriteIndex.clamp(0, widget.favoriteChannels.length - 1);
           });
-          _ensureChipVisible(
-            _favoritesScrollController,
-            _favoriteItemKeys,
-            _focusedFavoriteIndex,
-            section: _BottomBarSection.favorites,
-          );
+          _ensureFocusedSectionAndChipVisible();
         } else if (widget.recentChannels.isNotEmpty) {
           setState(() {
             _focusedSection = _BottomBarSection.recents;
             _focusedRecentIndex = _focusedRecentIndex.clamp(0, widget.recentChannels.length - 1);
           });
-          _ensureChipVisible(
-            _recentScrollController,
-            _recentItemKeys,
-            _focusedRecentIndex,
-            section: _BottomBarSection.recents,
-          );
+          _ensureFocusedSectionAndChipVisible();
         }
       } else if (_focusedSection == _BottomBarSection.favorites && widget.recentChannels.isNotEmpty) {
         setState(() {
           _focusedSection = _BottomBarSection.recents;
           _focusedRecentIndex = _focusedRecentIndex.clamp(0, widget.recentChannels.length - 1);
         });
-        _ensureChipVisible(
-          _recentScrollController,
-          _recentItemKeys,
-          _focusedRecentIndex,
-          section: _BottomBarSection.recents,
-        );
+        _ensureFocusedSectionAndChipVisible();
       }
       return KeyEventResult.handled;
     }
@@ -489,17 +591,14 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
             _focusedSection = _BottomBarSection.favorites;
             _focusedFavoriteIndex = _focusedFavoriteIndex.clamp(0, widget.favoriteChannels.length - 1);
           });
-          _ensureChipVisible(
-            _favoritesScrollController,
-            _favoriteItemKeys,
-            _focusedFavoriteIndex,
-            section: _BottomBarSection.favorites,
-          );
+          _ensureFocusedSectionAndChipVisible();
         } else {
           setState(() => _focusedSection = _BottomBarSection.actions);
+          _ensureSectionVisible(_BottomBarSection.actions);
         }
       } else if (_focusedSection == _BottomBarSection.favorites) {
         setState(() => _focusedSection = _BottomBarSection.actions);
+        _ensureSectionVisible(_BottomBarSection.actions);
       } else {
         widget.onClose();
       }
@@ -751,6 +850,7 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
       child: SafeArea(
         top: false,
         child: SingleChildScrollView(
+          controller: _outerScrollController,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1134,53 +1234,67 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
               // Favorites Quick-Switch Strip
               if (widget.favoriteChannels.isNotEmpty) ...[
                 const SizedBox(height: 12),
-                Row(
+                Column(
+                  key: _favoritesSectionKey,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    AppIcon(Symbols.star_rounded, size: 13, color: widget.accentColor),
-                    const SizedBox(width: 5),
-                    Text(
-                      t.liveTv.favorites,
-                      style: const TextStyle(
-                        color: LiveTvGuidePalette.textSecondary,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                      ),
+                    Row(
+                      children: [
+                        AppIcon(Symbols.star_rounded, size: 13, color: widget.accentColor),
+                        const SizedBox(width: 5),
+                        Text(
+                          t.liveTv.favorites,
+                          style: const TextStyle(
+                            color: LiveTvGuidePalette.textSecondary,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    buildHorizontalChannelStrip(
+                      channels: widget.favoriteChannels,
+                      scrollController: _favoritesScrollController,
+                      itemKeys: _favoriteItemKeys,
+                      section: _BottomBarSection.favorites,
+                      focusedIndex: _focusedFavoriteIndex,
+                      onFocusIndex: (idx) => _focusedFavoriteIndex = idx,
+                      onSelect: _selectFavorite,
                     ),
                   ],
-                ),
-                const SizedBox(height: 6),
-                buildHorizontalChannelStrip(
-                  channels: widget.favoriteChannels,
-                  scrollController: _favoritesScrollController,
-                  itemKeys: _favoriteItemKeys,
-                  section: _BottomBarSection.favorites,
-                  focusedIndex: _focusedFavoriteIndex,
-                  onFocusIndex: (idx) => _focusedFavoriteIndex = idx,
-                  onSelect: _selectFavorite,
                 ),
               ],
 
               // Recent Channels Quick-Switch Strip
               if (widget.recentChannels.isNotEmpty) ...[
                 const SizedBox(height: 12),
-                Text(
-                  t.liveTvGuide.recentChannels,
-                  style: const TextStyle(
-                    color: LiveTvGuidePalette.textSecondary,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                buildHorizontalChannelStrip(
-                  channels: widget.recentChannels,
-                  scrollController: _recentScrollController,
-                  itemKeys: _recentItemKeys,
-                  section: _BottomBarSection.recents,
-                  focusedIndex: _focusedRecentIndex,
-                  onFocusIndex: (idx) => _focusedRecentIndex = idx,
-                  onSelect: widget.onSelectRecent,
-                  onRemove: widget.onRemoveRecent,
+                Column(
+                  key: _recentsSectionKey,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      t.liveTvGuide.recentChannels,
+                      style: const TextStyle(
+                        color: LiveTvGuidePalette.textSecondary,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    buildHorizontalChannelStrip(
+                      channels: widget.recentChannels,
+                      scrollController: _recentScrollController,
+                      itemKeys: _recentItemKeys,
+                      section: _BottomBarSection.recents,
+                      focusedIndex: _focusedRecentIndex,
+                      onFocusIndex: (idx) => _focusedRecentIndex = idx,
+                      onSelect: widget.onSelectRecent,
+                      onRemove: widget.onRemoveRecent,
+                    ),
+                  ],
                 ),
               ],
             ],
