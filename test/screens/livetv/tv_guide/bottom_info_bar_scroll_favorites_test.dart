@@ -570,7 +570,9 @@ void main() {
 
         final listViewFinder = find.byType(ListView).first;
 
-        // Enter Recent Channels strip via D-pad Down.
+        // Enter Recent Channels strip via D-pad Down (Action Row 1 -> Action Row 2 -> Recents).
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
         await tester.pumpAndSettle();
         expectChipStrictlyInViewport(
@@ -683,9 +685,12 @@ void main() {
         final favListFinder = listViewsFinder.at(0);
         final recentListFinder = listViewsFinder.at(1);
 
-        // Down into Favorites -> Favorites strip must be vertically within the outer scroll viewport.
-        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-        await tester.pumpAndSettle();
+        // Down through the 2D Action Dock (Row 1 -> Row 2 [-> Row 3 if wrapped] -> Favorites)
+        // so Favorites strip is focused and vertically within the outer scroll viewport.
+        for (var i = 0; i < 3; i++) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await tester.pumpAndSettle();
+        }
         final favRect = tester.getRect(favListFinder);
         expect(favRect.top, greaterThanOrEqualTo(outerRect.top - 0.5));
         expect(favRect.bottom, lessThanOrEqualTo(outerRect.bottom + 0.5));
