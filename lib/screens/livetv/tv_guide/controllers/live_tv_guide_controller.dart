@@ -196,7 +196,11 @@ class LiveTvGuideController extends ChangeNotifier {
   }
 
   void setMode(LiveTvOverlayMode next) {
-    if (_disposed || _mode == next) return;
+    if (_disposed) return;
+    if (next == LiveTvOverlayMode.fullscreen) {
+      _returnMode = LiveTvOverlayMode.fullscreen;
+    }
+    if (_mode == next) return;
     _mode = next;
     notifyListeners();
   }
@@ -262,9 +266,12 @@ class LiveTvGuideController extends ChangeNotifier {
       case LiveTvOverlayMode.search:
       case LiveTvOverlayMode.quickSettings:
       case LiveTvOverlayMode.recordings:
-        _mode = _returnMode == LiveTvOverlayMode.previewGuide
+        _mode = !hasPlayingChannel && _returnMode == LiveTvOverlayMode.previewGuide
             ? LiveTvOverlayMode.previewGuide
             : LiveTvOverlayMode.fullscreen;
+        if (_mode == LiveTvOverlayMode.fullscreen) {
+          _returnMode = LiveTvOverlayMode.fullscreen;
+        }
         notifyListeners();
         return false;
       case LiveTvOverlayMode.bottomInfoBar:
@@ -272,6 +279,7 @@ class LiveTvGuideController extends ChangeNotifier {
       case LiveTvOverlayMode.transparentEpg:
       case LiveTvOverlayMode.multiview:
         _mode = LiveTvOverlayMode.fullscreen;
+        _returnMode = LiveTvOverlayMode.fullscreen;
         notifyListeners();
         return false;
       case LiveTvOverlayMode.fullscreen:
@@ -289,6 +297,7 @@ class LiveTvGuideController extends ChangeNotifier {
       case LiveTvOverlayMode.previewGuide:
         if (hasPlayingChannel) {
           _mode = LiveTvOverlayMode.fullscreen;
+          _returnMode = LiveTvOverlayMode.fullscreen;
           notifyListeners();
           return false;
         }

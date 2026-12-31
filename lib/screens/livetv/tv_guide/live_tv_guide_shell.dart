@@ -490,6 +490,26 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
     }
   }
 
+  /// Closes an active child overlay (from Back key, tap-outside, Close button, or
+  /// directional dismiss) while stamping [_lastBackHandledAt] so a paired Firestick
+  /// `PopScope.onPopInvokedWithResult` callback within [_duplicateBackGuardWindow]
+  /// cannot double-step out of fullscreen into Transparent EPG or Preview Guide.
+  ///
+  /// Intentionally does not reject calls within [_duplicateBackGuardWindow] so
+  /// intentional tap-outside / Close / D-pad Up dismissals right after another
+  /// Back action are never swallowed.
+  void _dismissOverlay() {
+    if (!_initialized) return;
+    final now = clock.now();
+    _lastBackHandledAt = now;
+    if (_guide.mode == LiveTvOverlayMode.fullscreen) return;
+    final hasPlayingChannel = _player.currentChannel != null || _player.tuningChannel != null;
+    final shouldExit = _guide.handleBackPressed(now: now, hasPlayingChannel: hasPlayingChannel);
+    if (shouldExit) {
+      unawaited(_exitLiveTv());
+    }
+  }
+
   void _handleAutoSwitchReminder(LiveTvProgramReminder reminder) {
     if (!mounted) return;
     _switchToReminder(reminder);
@@ -985,7 +1005,7 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                       onEnterPip: activePlayer == null ? null : _enterPip,
                       hasReminder: _reminders.hasReminder,
                       onProgramOptions: _openProgramActionSheet,
-                      onClose: _guide.enterFullscreen,
+                      onClose: _dismissOverlay,
                       onExitLiveTv: () => unawaited(_exitLiveTv()),
                       onShiftTimeHours: (hours) {
                         if (multiServer != null) unawaited(_guide.shiftTimeWindow(hours, multiServer));
@@ -1018,7 +1038,7 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                       onSelectChannel: _handleTuneAndFullscreen,
                       onCycleChannelSort: () => unawaited(_guide.cycleChannelSortOrder()),
                       onProgramOptions: _openProgramActionSheet,
-                      onClose: _guide.enterFullscreen,
+                      onClose: _dismissOverlay,
                     ),
                   ),
 
@@ -1074,7 +1094,7 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                       onCycleAspectMode: () => unawaited(_player.cycleAspectMode()),
                       onOpenQuickSettings: _guide.openQuickSettings,
                       onExitLiveTv: () => unawaited(_exitLiveTv()),
-                      onClose: _guide.enterFullscreen,
+                      onClose: _dismissOverlay,
                     ),
                   ),
 
@@ -1147,7 +1167,7 @@ class _LiveTvGuideShellState extends State<LiveTvGuideShell> with WidgetsBinding
                           ? () => unawaited(_checkForUpdatesFromLiveTv())
                           : null,
                       onExitLiveTv: () => unawaited(_exitLiveTv()),
-                      onClose: _guide.enterFullscreen,
+                      onClose: _dismissOverlay,
                     ),
                   ),
 
