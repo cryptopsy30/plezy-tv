@@ -66,6 +66,7 @@ class _BottomInfoBarHarness extends StatefulWidget {
   final ValueChanged<LiveTvChannel>? onRemoved;
   final bool enableRemove;
   final VoidCallback? onOpenOverlayGuide;
+  final VoidCallback? onToggleFavorite;
 
   const _BottomInfoBarHarness({
     required this.currentChannel,
@@ -74,6 +75,7 @@ class _BottomInfoBarHarness extends StatefulWidget {
     this.onRemoved,
     this.enableRemove = true,
     this.onOpenOverlayGuide,
+    this.onToggleFavorite,
   });
 
   @override
@@ -112,7 +114,7 @@ class _BottomInfoBarHarnessState extends State<_BottomInfoBarHarness> {
                   }
                 : null,
             onPreviousChannel: () {},
-            onToggleFavorite: () {},
+            onToggleFavorite: widget.onToggleFavorite ?? () {},
             onOpenTransparentEpg: widget.onOpenOverlayGuide ?? () {},
             onOpenPreviewGuide: () {},
             onOpenSideChannelList: () {},
@@ -252,7 +254,7 @@ void main() {
       final rec3 = _channel('ch-4', '4', 'Kids 4');
       final selected = <String>[];
       final removed = <String>[];
-      var openedOverlayGuide = 0;
+      var toggledFavorite = 0;
 
       await tester.pumpWidget(
         _BottomInfoBarHarness(
@@ -260,12 +262,15 @@ void main() {
           initialRecents: [rec1, rec2, rec3],
           onSelected: (ch) => selected.add(ch.key),
           onRemoved: (ch) => removed.add(ch.key),
-          onOpenOverlayGuide: () => openedOverlayGuide++,
+          onToggleFavorite: () => toggledFavorite++,
         ),
       );
       await tester.pumpAndSettle();
 
-      // Move focus down into the recent channels strip, then right twice onto Kids 4 (last chip).
+      // Move focus down through 2-row Action Dock (default 800x600 < 1480) into recent channels strip,
+      // then right twice onto Kids 4 (last chip).
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
@@ -284,16 +289,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(removed, ['ch-4', 'ch-3']);
 
-      // Press Backspace key -> removes last remaining recent channel (Sports 2) and returns focus to section 0.
+      // Press Backspace key -> removes last remaining recent channel (Sports 2) and returns focus to Action Dock Row 2.
       await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
       await tester.pumpAndSettle();
       expect(removed, ['ch-4', 'ch-3', 'ch-2']);
       expect(find.text(t.liveTvGuide.recentChannels), findsNothing);
 
-      // Because focus safely returned to section 0 (index 0 = Overlay Guide), short-pressing Select activates it.
+      // Focus safely returned to the last focused action pill (Row 2: Favorites toggle), so Select activates it.
       await tester.sendKeyEvent(LogicalKeyboardKey.select);
       await tester.pump();
-      expect(openedOverlayGuide, 1);
+      expect(toggledFavorite, 1);
       expect(selected, isEmpty);
     });
 
@@ -316,7 +321,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Focus first recent channel (Sports 2).
+      // Focus first recent channel (Sports 2) across 2-row Action Dock (default 800x600 < 1480).
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pump();
 
@@ -349,6 +356,7 @@ void main() {
         final selected = <String>[];
         final removed = <String>[];
         var openedOverlayGuide = 0;
+        var toggledFavorite = 0;
 
         await tester.pumpWidget(
           _BottomInfoBarHarness(
@@ -357,14 +365,18 @@ void main() {
             onSelected: (ch) => selected.add(ch.key),
             onRemoved: (ch) => removed.add(ch.key),
             onOpenOverlayGuide: () => openedOverlayGuide++,
+            onToggleFavorite: () => toggledFavorite++,
           ),
         );
         await tester.pumpAndSettle();
 
+        // Traverse 2-row Action Dock (default 800x600 < 1480) into Recent Channels.
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pump();
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
         await tester.pump();
 
-        // Long-press Select (>500ms) -> removes the only recent chip and moves focus to section 0.
+        // Long-press Select (>500ms) -> removes the only recent chip and moves focus to Action Dock.
         await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
         await tester.pump(const Duration(milliseconds: 600));
         await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
@@ -373,6 +385,7 @@ void main() {
         expect(removed, ['ch-2']);
         expect(selected, isEmpty);
         expect(openedOverlayGuide, 0);
+        expect(toggledFavorite, 0);
         expect(find.text(t.liveTvGuide.recentChannels), findsNothing);
       },
     );
@@ -394,6 +407,9 @@ void main() {
 
       expect(find.byIcon(Symbols.close_rounded), findsNothing);
 
+      // Traverse 2-row Action Dock (default 800x600 < 1480) into Recent Channels.
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.select);

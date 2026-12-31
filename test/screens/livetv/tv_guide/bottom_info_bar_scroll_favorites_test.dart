@@ -177,7 +177,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Initially on Action Dock: Down moves to Favorites bar.
+      // Initially on Action Dock Row 1 (at 1280x720 < 1480, Action Dock renders 2 rows: nav + util).
+      // Down twice traverses Row 1 -> Row 2 -> Favorites bar.
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.select);
@@ -192,7 +195,7 @@ void main() {
       await tester.pump();
       expect(selectedRecent?.key, recents[0].key);
 
-      // Up returns to Favorites bar, Up again returns to Action Dock, Up from Action Dock closes HUD.
+      // Up returns to Favorites -> Action Dock Row 2 -> Action Dock Row 1 -> closes HUD.
       selectedFavorite = null;
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
       await tester.pump();
@@ -206,9 +209,13 @@ void main() {
 
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
       await tester.pump();
+      expect(closedCount, 0);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pump();
       expect(closedCount, 1);
 
-      // When favoriteChannels is empty, Down skips directly from Action Dock to Recent Channels.
+      // When favoriteChannels is empty, Down from bottom Action Dock row (Row 2) skips directly to Recent Channels.
       selectedRecent = null;
       await tester.pumpWidget(
         _buildBottomBarHarness(
@@ -219,6 +226,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.select);
@@ -256,7 +265,10 @@ void main() {
     expect(favScrollController, isNotNull);
     expect(favScrollController!.offset, 0.0);
 
-    // Move Down into Favorites bar, then press D-pad Right 8 times to reach the 9th favorite (index 8).
+    // Move Down through 2-row Action Dock (at 800x720 < 1480) into Favorites bar,
+    // then press D-pad Right 8 times to reach the 9th favorite (index 8).
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.pump();
     for (var i = 0; i < 8; i++) {
@@ -313,7 +325,10 @@ void main() {
     expect(recentScrollController, isNotNull);
     expect(recentScrollController!.offset, 0.0);
 
-    // Move Down twice (Action Dock -> Favorites -> Recent Channels), then Right 8 times to index 8.
+    // Move Down through 2-row Action Dock -> Favorites -> Recent Channels (at 800x720 < 1480),
+    // then Right 8 times to index 8.
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
@@ -361,10 +376,11 @@ void main() {
     // 20th favorite is well beyond ListView's initial cacheExtent.
     expect(find.text('Wide Entertainment HD Channel 20'), findsNothing);
 
+    // Move Down through 2-row Action Dock (at 800x720 < 1480) into Favorites bar.
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.pump();
-
-    // Send 19 rapid Right presses without pumping frames in between (simulating fast key repeat).
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
     for (var i = 0; i < 19; i++) {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
     }
@@ -438,9 +454,13 @@ void main() {
           final bottomBar = tester.widget<BottomInfoBar>(find.byType(BottomInfoBar));
           expect(bottomBar.favoriteChannels, hasLength(8));
 
-          // Navigate Down to Favorites, Right 7 times to 8th favorite (index 7), then Select.
-          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-          await tester.pump();
+          // Navigate Down through the Action Dock (at 800x720 under Ahem font, LiveTvGuideShell's
+          // navActions and utilActions each wrap onto 2 lines, giving 4 visual dock rows) to Favorites,
+          // then Right 7 times to 8th favorite (index 7), then Select.
+          for (var i = 0; i < 4; i++) {
+            await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+            await tester.pump();
+          }
           for (var i = 0; i < 7; i++) {
             await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
             await tester.pump();

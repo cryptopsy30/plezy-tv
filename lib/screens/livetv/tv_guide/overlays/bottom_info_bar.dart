@@ -131,6 +131,7 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
   final ScrollController _recentScrollController = ScrollController();
   final GlobalKey _favoritesSectionKey = GlobalKey();
   final GlobalKey _recentsSectionKey = GlobalKey();
+  final List<GlobalKey> _actionItemKeys = [];
   final List<GlobalKey> _favoriteItemKeys = [];
   final List<GlobalKey> _recentItemKeys = [];
   final DpadSelectLongPressController _selectLongPress = DpadSelectLongPressController();
@@ -151,6 +152,15 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
   @override
   void didUpdateWidget(covariant BottomInfoBar oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final totalActions = _buildAllActions().length;
+    if (_actionItemKeys.length > totalActions) {
+      _actionItemKeys.removeRange(totalActions, _actionItemKeys.length);
+    }
+    if (totalActions > 0) {
+      _focusedActionIndex = _focusedActionIndex.clamp(0, totalActions - 1);
+    } else {
+      _focusedActionIndex = 0;
+    }
     if (_favoriteItemKeys.length > widget.favoriteChannels.length) {
       _favoriteItemKeys.removeRange(widget.favoriteChannels.length, _favoriteItemKeys.length);
     }
@@ -479,6 +489,107 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
     _buildExitAction(),
   ];
 
+  // Groups dock action pills (excluding header Exit Live TV) into visual rows
+  // from rendered geometry so Up/Down follows actual 2D rows even when Wrap
+  // breaks utility buttons onto an extra line on narrow screens.
+  List<List<_MeasuredActionPill>> _resolveActionDockRows(int navCount, int utilCount) {
+    final dockCount = navCount + utilCount;
+    if (dockCount <= 0) return const [];
+
+    final measured = <_MeasuredActionPill>[];
+    for (var i = 0; i < dockCount; i++) {
+      if (i >= _actionItemKeys.length) break;
+      final box = _actionItemKeys[i].currentContext?.findRenderObject() as RenderBox?;
+      if (box == null || !box.hasSize) break;
+      final topLeft = box.localToGlobal(Offset.zero);
+      measured.add(
+        _MeasuredActionPill(
+          index: i,
+          centerX: topLeft.dx + box.size.width / 2,
+          centerY: topLeft.dy + box.size.height / 2,
+        ),
+      );
+    }
+
+    if (measured.length == dockCount) {
+      measured.sort((a, b) {
+        final dy = a.centerY.compareTo(b.centerY);
+        return dy != 0 ? dy : a.centerX.compareTo(b.centerX);
+      });
+      const rowTolerance = 12.0;
+      final rows = <List<_MeasuredActionPill>>[];
+      for (final pill in measured) {
+        if (rows.isEmpty || (pill.centerY - rows.last.first.centerY).abs() > rowTolerance) {
+          rows.add([pill]);
+        } else {
+          rows.last.add(pill);
+        }
+      }
+      for (final row in rows) {
+        row.sort((a, b) => a.centerX.compareTo(b.centerX));
+      }
+      return rows;
+    }
+
+    // Fallback before first layout: mirror the isWide single-row vs 2-row dock split.
+    final isWide = MediaQuery.sizeOf(context).width >= 1480;
+    if (isWide) {
+      return [
+        [for (var i = 0; i < dockCount; i++) _MeasuredActionPill(index: i, centerX: i.toDouble(), centerY: 0)],
+      ];
+    }
+    return [
+      if (navCount > 0)
+        [for (var i = 0; i < navCount; i++) _MeasuredActionPill(index: i, centerX: i.toDouble(), centerY: 0)],
+      if (utilCount > 0)
+        [
+          for (var i = 0; i < utilCount; i++)
+            _MeasuredActionPill(index: navCount + i, centerX: i.toDouble(), centerY: 1),
+        ],
+    ];
+  }
+
+  double? _measuredActionCenterX(int index) {
+    if (index < 0 || index >= _actionItemKeys.length) return null;
+    final box = _actionItemKeys[index].currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return null;
+    return box.localToGlobal(Offset.zero).dx + box.size.width / 2;
+  }
+
+  ({int row, int col})? _findActionPosition(List<List<_MeasuredActionPill>> rows, int actionIndex) {
+    for (var r = 0; r < rows.length; r++) {
+      for (var c = 0; c < rows[r].length; c++) {
+        if (rows[r][c].index == actionIndex) return (row: r, col: c);
+      }
+    }
+    return null;
+  }
+
+  _MeasuredActionPill _nearestPillInRow(List<_MeasuredActionPill> row, double targetX) {
+    var best = row.first;
+    var bestDist = (best.centerX - targetX).abs();
+    for (var i = 1; i < row.length; i++) {
+      final candidate = row[i];
+      final dist = (candidate.centerX - targetX).abs();
+      if (dist < bestDist) {
+        best = candidate;
+        bestDist = dist;
+      }
+    }
+    return best;
+  }
+
+  int _bottomDockRowActionIndex(List<List<_MeasuredActionPill>> rows) {
+    if (rows.isEmpty || rows.last.isEmpty) return 0;
+    final bottomRow = rows.last;
+    for (final pill in bottomRow) {
+      if (pill.index == _focusedActionIndex) return _focusedActionIndex;
+    }
+    final currentX = _measuredActionCenterX(_focusedActionIndex);
+    if (currentX != null) return _nearestPillInRow(bottomRow, currentX).index;
+    return bottomRow.first.index;
+  }
+
   static String _formatBehindOffset(int seconds) {
     final safe = seconds < 0 ? 0 : seconds;
     final mins = safe ~/ 60;
@@ -540,7 +651,11 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
     }
 
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) return KeyEventResult.ignored;
-    final actions = _buildAllActions();
+    final navActions = _buildNavigationActions();
+    final utilActions = _buildUtilityActions();
+    final exitAction = _buildExitAction();
+    final actions = [...navActions, ...utilActions, exitAction];
+    final exitIndex = navActions.length + utilActions.length;
 
     if (key.isBackKey && event is KeyDownEvent) {
       _selectLongPress.reset();
@@ -561,6 +676,19 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
     if (key == LogicalKeyboardKey.arrowDown) {
       _selectLongPress.reset();
       if (_focusedSection == _BottomBarSection.actions) {
+        final rows = _resolveActionDockRows(navActions.length, utilActions.length);
+        if (_focusedActionIndex == exitIndex && rows.isNotEmpty && rows.first.isNotEmpty) {
+          final exitX = _measuredActionCenterX(exitIndex);
+          final target = exitX != null ? _nearestPillInRow(rows.first, exitX) : rows.first.last;
+          setState(() => _focusedActionIndex = target.index);
+          return KeyEventResult.handled;
+        }
+        final pos = _findActionPosition(rows, _focusedActionIndex);
+        if (pos != null && pos.row < rows.length - 1) {
+          final nextPill = _nearestPillInRow(rows[pos.row + 1], rows[pos.row][pos.col].centerX);
+          setState(() => _focusedActionIndex = nextPill.index);
+          return KeyEventResult.handled;
+        }
         if (widget.favoriteChannels.isNotEmpty) {
           setState(() {
             _focusedSection = _BottomBarSection.favorites;
@@ -593,21 +721,50 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
           });
           _ensureFocusedSectionAndChipVisible();
         } else {
-          setState(() => _focusedSection = _BottomBarSection.actions);
+          final rows = _resolveActionDockRows(navActions.length, utilActions.length);
+          setState(() {
+            _focusedSection = _BottomBarSection.actions;
+            _focusedActionIndex = _bottomDockRowActionIndex(rows);
+          });
           _ensureSectionVisible(_BottomBarSection.actions);
         }
       } else if (_focusedSection == _BottomBarSection.favorites) {
-        setState(() => _focusedSection = _BottomBarSection.actions);
+        final rows = _resolveActionDockRows(navActions.length, utilActions.length);
+        setState(() {
+          _focusedSection = _BottomBarSection.actions;
+          _focusedActionIndex = _bottomDockRowActionIndex(rows);
+        });
         _ensureSectionVisible(_BottomBarSection.actions);
       } else {
-        widget.onClose();
+        if (_focusedActionIndex == exitIndex) {
+          widget.onClose();
+          return KeyEventResult.handled;
+        }
+        final rows = _resolveActionDockRows(navActions.length, utilActions.length);
+        final pos = _findActionPosition(rows, _focusedActionIndex);
+        if (pos != null && pos.row > 0) {
+          final prevPill = _nearestPillInRow(rows[pos.row - 1], rows[pos.row][pos.col].centerX);
+          setState(() => _focusedActionIndex = prevPill.index);
+        } else {
+          widget.onClose();
+        }
       }
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.arrowLeft) {
       _selectLongPress.reset();
-      if (_focusedSection == _BottomBarSection.actions && _focusedActionIndex > 0) {
-        setState(() => _focusedActionIndex--);
+      if (_focusedSection == _BottomBarSection.actions) {
+        final rows = _resolveActionDockRows(navActions.length, utilActions.length);
+        if (_focusedActionIndex == exitIndex) {
+          if (rows.isNotEmpty && rows.first.isNotEmpty) {
+            setState(() => _focusedActionIndex = rows.first.last.index);
+          }
+        } else {
+          final pos = _findActionPosition(rows, _focusedActionIndex);
+          if (pos != null && pos.col > 0) {
+            setState(() => _focusedActionIndex = rows[pos.row][pos.col - 1].index);
+          }
+        }
       } else if (_focusedSection == _BottomBarSection.favorites && _focusedFavoriteIndex > 0) {
         setState(() => _focusedFavoriteIndex--);
         _ensureChipVisible(
@@ -629,8 +786,20 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
     }
     if (key == LogicalKeyboardKey.arrowRight) {
       _selectLongPress.reset();
-      if (_focusedSection == _BottomBarSection.actions && _focusedActionIndex < actions.length - 1) {
-        setState(() => _focusedActionIndex++);
+      if (_focusedSection == _BottomBarSection.actions) {
+        if (_focusedActionIndex != exitIndex) {
+          final rows = _resolveActionDockRows(navActions.length, utilActions.length);
+          final pos = _findActionPosition(rows, _focusedActionIndex);
+          if (pos != null) {
+            if (pos.col < rows[pos.row].length - 1) {
+              setState(() => _focusedActionIndex = rows[pos.row][pos.col + 1].index);
+            } else if (pos.row == 0) {
+              // Right past the end of the topmost dock row reaches header Exit Live TV
+              // without interfering with Up-from-topmost-row closing the overlay.
+              setState(() => _focusedActionIndex = exitIndex);
+            }
+          }
+        }
       } else if (_focusedSection == _BottomBarSection.favorites &&
           _focusedFavoriteIndex < widget.favoriteChannels.length - 1) {
         setState(() => _focusedFavoriteIndex++);
@@ -683,6 +852,7 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
 
     Widget buildActionPill(_QuickActionItem item, int index) {
       return _ActionPill(
+        key: _itemKeyAt(_actionItemKeys, index),
         item: item,
         focused: _focusedSection == _BottomBarSection.actions && index == activeActionIdx,
         accentColor: widget.accentColor,
@@ -1199,6 +1369,7 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
               // so buttons never wrap into displaced, mixed rows on resized windows or phones.
               if (isWide)
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     buildGroupContainer([
                       for (var i = 0; i < navActions.length; i++) buildActionPill(navActions[i], i),
@@ -1344,6 +1515,14 @@ class _BottomInfoBarState extends State<BottomInfoBar> {
   }
 }
 
+class _MeasuredActionPill {
+  final int index;
+  final double centerX;
+  final double centerY;
+
+  const _MeasuredActionPill({required this.index, required this.centerX, required this.centerY});
+}
+
 class _QuickActionItem {
   final IconData icon;
   final String label;
@@ -1368,6 +1547,7 @@ class _ActionPill extends StatelessWidget {
   final VoidCallback onTap;
 
   const _ActionPill({
+    super.key,
     required this.item,
     required this.focused,
     required this.accentColor,
