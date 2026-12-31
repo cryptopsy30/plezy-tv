@@ -15,7 +15,10 @@ import 'package:plezy/mpv/player/platform/player_android.dart';
 import 'package:plezy/screens/livetv/tv_guide/controllers/live_tv_guide_controller.dart';
 import 'package:plezy/screens/livetv/tv_guide/controllers/live_tv_player_controller.dart';
 import 'package:plezy/screens/livetv/tv_guide/live_tv_guide_shell.dart';
+import 'package:plezy/screens/livetv/tv_guide/overlays/bottom_info_bar.dart';
 import 'package:plezy/screens/livetv/tv_guide/overlays/preview_guide_overlay.dart';
+import 'package:plezy/screens/livetv/tv_guide/overlays/quick_settings_drawer.dart';
+import 'package:plezy/screens/livetv/tv_guide/overlays/side_channel_drawer.dart';
 import 'package:plezy/screens/livetv/tv_guide/overlays/transparent_epg_overlay.dart';
 import 'package:plezy/services/settings_service.dart';
 
@@ -306,6 +309,159 @@ void main() {
             await tester.pump(const Duration(milliseconds: 350));
             expect(routePopped, isTrue);
             expect(find.text('Plezy Home'), findsOneWidget);
+
+            // Unmount before shutting down mock channels.
+            await tester.pumpWidget(const SizedBox.shrink());
+            await tester.pump();
+          } finally {
+            await tester.runAsync(() => playerCtrl.shutdown());
+            playerCtrl.dispose();
+          }
+        },
+      );
+    },
+  );
+
+  testWidgets(
+    'LiveTvGuideShell Firestick dual-dispatch Back from QuickSettings, BottomInfoBar, and SideChannelDrawer stays fullscreen',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 720);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final nowEpoch = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      final ch1 = LiveTvChannel(key: '1', number: '2.1', callSign: 'NBC', title: 'NBC', hd: true);
+      final prog1 = LiveTvProgram(
+        title: 'Evening News',
+        beginsAt: nowEpoch - 600,
+        endsAt: nowEpoch + 1200,
+        channelIdentifier: '1',
+      );
+
+      final guide = LiveTvGuideController()..seedForTest(channels: [ch1], programs: [prog1]);
+      guide.enterPreviewGuide();
+      addTearDown(guide.dispose);
+
+      await withMockPlayerChannels(
+        methodChannelName: 'com.plezy/exo_player',
+        eventChannelName: 'com.plezy/exo_player/events',
+        methodHandler: (MethodCall call) async => call.method == 'initialize' ? true : null,
+        testBody: () async {
+          final playerCtrl = LiveTvPlayerController(
+            playerFactory: ({required useExoPlayer, required hardwareDecoding}) => PlayerAndroid(),
+            sessionStarterOverride: (_) async => _StubLiveSession(),
+            manageCoordinator: false,
+          );
+
+          try {
+            final navKey = GlobalKey<NavigatorState>();
+            var routePopped = false;
+
+            await tester.pumpWidget(
+              TranslationProvider(
+                child: MaterialApp(
+                  navigatorKey: navKey,
+                  home: const Scaffold(body: Text('Plezy Home')),
+                ),
+              ),
+            );
+            await tester.pump();
+
+            unawaited(
+              navKey.currentState!
+                  .push<bool>(
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          LiveTvGuideShell(guideController: guide, playerController: playerCtrl, autoLoad: false),
+                    ),
+                  )
+                  .then((_) => routePopped = true),
+            );
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 350));
+
+            // 1. Exact Firestick flow: start on Preview Guide -> select channel twice to go fullscreen.
+            expect(guide.mode, LiveTvOverlayMode.previewGuide);
+            expect(find.byType(PreviewGuideOverlay), findsOneWidget);
+            final previewOverlay = tester.widget<PreviewGuideOverlay>(find.byType(PreviewGuideOverlay));
+            await tester.runAsync(() async {
+              previewOverlay.onSelectChannel(ch1);
+              await Future<void>.delayed(const Duration(milliseconds: 20));
+            });
+            await tester.pump();
+            expect(playerCtrl.currentChannel?.key, ch1.key);
+            expect(guide.mode, LiveTvOverlayMode.previewGuide);
+
+            // Second select expands to fullscreen.
+            tester.widget<PreviewGuideOverlay>(find.byType(PreviewGuideOverlay)).onSelectChannel(ch1);
+            await tester.pump();
+            expect(guide.mode, LiveTvOverlayMode.fullscreen);
+
+            // 2. Open QuickSettingsDrawer -> Firestick dual-dispatch Back (KeyDownEvent(goBack) + handlePopRoute).
+            guide.openQuickSettings();
+            await tester.pump(const Duration(milliseconds: 200));
+            expect(find.byType(QuickSettingsDrawer), findsOneWidget);
+
+            await tester.sendKeyEvent(LogicalKeyboardKey.goBack, physicalKey: PhysicalKeyboardKey.escape);
+            await tester.binding.handlePopRoute();
+            await tester.pump(const Duration(milliseconds: 50));
+
+            expect(guide.mode, LiveTvOverlayMode.fullscreen);
+            expect(find.byType(QuickSettingsDrawer), findsNothing);
+            expect(find.byType(PreviewGuideOverlay), findsNothing);
+            expect(find.byType(TransparentEpgOverlay), findsNothing);
+            expect(routePopped, isFalse);
+
+            // 2b. Tap-outside on QuickSettingsDrawer immediately (<150ms) after Back still closes cleanly.
+            guide.openQuickSettings();
+            await tester.pump(const Duration(milliseconds: 20));
+            expect(find.byType(QuickSettingsDrawer), findsOneWidget);
+            await tester.tapAt(const Offset(50, 360));
+            await tester.pump();
+            expect(guide.mode, LiveTvOverlayMode.fullscreen);
+            expect(find.byType(QuickSettingsDrawer), findsNothing);
+
+            // 3. BottomInfoBar -> Firestick dual-dispatch Back stays fullscreen (never opens transparentEpg).
+            await tester.pump(const Duration(milliseconds: 200));
+            guide.toggleBottomInfoBar();
+            await tester.pump();
+            expect(find.byType(BottomInfoBar), findsOneWidget);
+
+            await tester.sendKeyEvent(LogicalKeyboardKey.goBack, physicalKey: PhysicalKeyboardKey.escape);
+            await tester.binding.handlePopRoute();
+            await tester.pump(const Duration(milliseconds: 50));
+
+            expect(guide.mode, LiveTvOverlayMode.fullscreen);
+            expect(find.byType(BottomInfoBar), findsNothing);
+            expect(find.byType(TransparentEpgOverlay), findsNothing);
+            expect(find.byType(PreviewGuideOverlay), findsNothing);
+            expect(routePopped, isFalse);
+
+            // 3b. D-pad Up on BottomInfoBar immediately (<150ms) after Back still closes cleanly.
+            guide.toggleBottomInfoBar();
+            await tester.pump(const Duration(milliseconds: 20));
+            expect(find.byType(BottomInfoBar), findsOneWidget);
+            await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+            await tester.pump();
+            expect(guide.mode, LiveTvOverlayMode.fullscreen);
+            expect(find.byType(BottomInfoBar), findsNothing);
+
+            // 4. SideChannelDrawer -> Firestick dual-dispatch Back stays fullscreen (never opens transparentEpg).
+            await tester.pump(const Duration(milliseconds: 200));
+            guide.openSideChannelList();
+            await tester.pump();
+            expect(find.byType(SideChannelDrawer), findsOneWidget);
+
+            await tester.sendKeyEvent(LogicalKeyboardKey.goBack, physicalKey: PhysicalKeyboardKey.escape);
+            await tester.binding.handlePopRoute();
+            await tester.pump(const Duration(milliseconds: 50));
+
+            expect(guide.mode, LiveTvOverlayMode.fullscreen);
+            expect(find.byType(SideChannelDrawer), findsNothing);
+            expect(find.byType(TransparentEpgOverlay), findsNothing);
+            expect(find.byType(PreviewGuideOverlay), findsNothing);
+            expect(routePopped, isFalse);
 
             // Unmount before shutting down mock channels.
             await tester.pumpWidget(const SizedBox.shrink());

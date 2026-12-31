@@ -77,6 +77,51 @@ void main() {
     expect(controller.handleBackPressed(now: t0.add(const Duration(seconds: 2))), isTrue);
   });
 
+  test(
+    'handleBackPressed from quickSettings, search, and recordings returns to fullscreen when a channel is playing',
+    () {
+      final controller = LiveTvGuideController();
+      addTearDown(controller.dispose);
+      final t0 = DateTime(2026, 12, 30, 21, 0, 0);
+
+      // Opened from previewGuide with a channel playing -> Back returns to fullscreen, not previewGuide.
+      for (final open in [controller.openQuickSettings, controller.openSearch, controller.openRecordings]) {
+        controller.enterPreviewGuide();
+        open();
+        expect(controller.handleBackPressed(now: t0, hasPlayingChannel: true), isFalse);
+        expect(controller.mode, LiveTvOverlayMode.fullscreen);
+      }
+
+      // groupManager / remoteSettings still step back to quickSettings first, then fullscreen when playing.
+      controller.enterPreviewGuide();
+      controller.openQuickSettings();
+      controller.openGroupManager();
+      expect(controller.handleBackPressed(now: t0, hasPlayingChannel: true), isFalse);
+      expect(controller.mode, LiveTvOverlayMode.quickSettings);
+      controller.openRemoteSettings();
+      expect(controller.handleBackPressed(now: t0, hasPlayingChannel: true), isFalse);
+      expect(controller.mode, LiveTvOverlayMode.quickSettings);
+      expect(controller.handleBackPressed(now: t0, hasPlayingChannel: true), isFalse);
+      expect(controller.mode, LiveTvOverlayMode.fullscreen);
+
+      // Opened from previewGuide with NO channel playing -> Back safely returns to previewGuide.
+      for (final open in [controller.openQuickSettings, controller.openSearch, controller.openRecordings]) {
+        controller.enterPreviewGuide();
+        open();
+        expect(controller.handleBackPressed(now: t0, hasPlayingChannel: false), isFalse);
+        expect(controller.mode, LiveTvOverlayMode.previewGuide);
+      }
+
+      // enterFullscreen resets stale _returnMode so subsequent Back does not jump back to previewGuide.
+      controller.enterPreviewGuide();
+      controller.openQuickSettings();
+      controller.enterFullscreen();
+      controller.setMode(LiveTvOverlayMode.quickSettings);
+      expect(controller.handleBackPressed(now: t0, hasPlayingChannel: false), isFalse);
+      expect(controller.mode, LiveTvOverlayMode.fullscreen);
+    },
+  );
+
   test('buildGroups creates All, Favorites, Recent, and per-server groups when multi-server', () {
     final controller = LiveTvGuideController();
     addTearDown(controller.dispose);
